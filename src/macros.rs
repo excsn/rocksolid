@@ -1,6 +1,3 @@
-// These macros assume the $rocksdb_store object has methods like .get(), .put() etc.
-// which our refactored RocksDbStore does.
-
 /// Generates a function body to get a single record by key from the default CF.
 /// Use with `RocksDbStore`.
 #[macro_export]

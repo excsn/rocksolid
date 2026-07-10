@@ -1,5 +1,3 @@
-// rocksolid/src/tx/optimistic_tx_store.rs
-
 //! Provides the public `RocksDbOptimisticTxnStore` for default Column Family optimistic transactional operations.
 
 use super::cf_optimistic_tx_store::RocksDbCFOptimisticTxnStore;
@@ -36,6 +34,8 @@ pub struct RocksDbOptimisticTxnStoreConfig {
   pub default_cf_merge_operator: Option<MergeOperatorConfig>,
   pub compaction_filter_router: Option<RockSolidCompactionFilterRouterConfig>,
   pub custom_options_default_cf_and_db: CustomDbAndDefaultCb,
+  /// Customizes the DB-wide `Options` after hard settings and tuning profile are applied.
+  pub custom_options_db: crate::tx::cf_tx_store::CustomDbCb,
   pub recovery_mode: Option<RecoveryMode>,
   pub parallelism: Option<i32>,
   pub enable_statistics: Option<bool>,
@@ -58,6 +58,7 @@ impl Debug for RocksDbOptimisticTxnStoreConfig {
         "custom_options_default_cf_and_db_is_some",
         &self.custom_options_default_cf_and_db.is_some(),
       )
+      .field("custom_options_db_is_some", &self.custom_options_db.is_some())
       .field("recovery_mode", &self.recovery_mode)
       .field("parallelism", &self.parallelism)
       .field("enable_statistics", &self.enable_statistics)
@@ -74,6 +75,7 @@ impl Default for RocksDbOptimisticTxnStoreConfig {
       default_cf_merge_operator: None,
       compaction_filter_router: None,
       custom_options_default_cf_and_db: None,
+      custom_options_db: None,
       recovery_mode: None,
       parallelism: None,
       enable_statistics: None,
@@ -117,6 +119,7 @@ impl From<RocksDbOptimisticTxnStoreConfig> for RocksDbTransactionalStoreConfig {
       column_family_configs: cf_configs,
       column_families_to_open: vec![rocksdb::DEFAULT_COLUMN_FAMILY_NAME.to_string()],
       custom_options_db_and_cf: custom_db_and_all_cf_callback,
+      custom_options_db: cfg.custom_options_db,
       recovery_mode: cfg.recovery_mode,
       parallelism: cfg.parallelism,
       enable_statistics: cfg.enable_statistics,
@@ -162,6 +165,7 @@ impl From<RocksDbOptimisticTxnStoreConfig> for RocksDbCFOptimisticTxnStoreConfig
       column_family_configs: cf_configs,
       column_families_to_open: vec![rocksdb::DEFAULT_COLUMN_FAMILY_NAME.to_string()],
       custom_options_db_and_cf: custom_db_and_all_cf_callback,
+      custom_options_db: cfg.custom_options_db,
       recovery_mode: cfg.recovery_mode,
       parallelism: cfg.parallelism,
       enable_statistics: cfg.enable_statistics,
@@ -189,8 +193,7 @@ impl RocksDbOptimisticTxnStore {
       config.path
     );
 
-    // This is the correct way. The user provides the simple config.
-    // We convert it into the CF-aware optimistic config to pass to the CF-aware store's open method.
+    // Convert the simple config into the CF-aware optimistic config for the CF-aware store's open.
     let cf_optimistic_config: RocksDbCFOptimisticTxnStoreConfig = config.into();
 
     let store_impl = RocksDbCFOptimisticTxnStore::open(cf_optimistic_config)?;
@@ -209,6 +212,7 @@ impl RocksDbOptimisticTxnStore {
       column_family_configs: Default::default(),
       column_families_to_open: vec![],
       custom_options_db_and_cf: None,
+      custom_options_db: config.custom_options_db,
       recovery_mode: config.recovery_mode,
       parallelism: config.parallelism,
       enable_statistics: config.enable_statistics,
@@ -232,6 +236,16 @@ impl RocksDbOptimisticTxnStore {
   /// Useful for advanced operations not directly exposed by this library.
   pub fn db_raw(&self) -> Arc<OptimisticTransactionDB> {
     self.cf_store.db_raw()
+  }
+
+  /// Flushes the Write-Ahead Log to the filesystem. If `sync` is true, the file is fsynced.
+  pub fn flush_wal(&self, sync: bool) -> StoreResult<()> {
+    self.cf_store.flush_wal(sync)
+  }
+
+  /// Flushes the default Column Family's memtable to SST files on disk.
+  pub fn flush(&self) -> StoreResult<()> {
+    self.cf_store.flush_cf(DEFAULT_COLUMN_FAMILY_NAME)
   }
 
   /// Creates a standard optimistic transaction context with conflict detection enabled.

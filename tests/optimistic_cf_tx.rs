@@ -1,12 +1,8 @@
-// rocksolid/tests/optimistic_cf_tx_tests.rs
-
 mod common;
 
 use common::setup_logging;
-// Import the retry policy for the builder test
 use rocksolid::tx::cf_optimistic_tx_store::{RocksDbCFOptimisticTxnStore, RocksDbCFOptimisticTxnStoreConfig};
 use rocksolid::tx::policies::FixedRetry;
-// Import serialization helpers for the builder's closure
 use rocksolid::{
   CFOperations, StoreResult,
   serialization::{deserialize_value, serialize_value},

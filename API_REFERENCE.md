@@ -30,6 +30,9 @@ This document provides a detailed API reference for the `rocksolid` library.
 *   `pub fn db_raw(&self) -> std::sync::Arc<rocksdb::DB>`
 *   `pub fn get_cf_handle(&self, cf_name: &str) -> rocksolid::error::StoreResult<std::sync::Arc<rocksdb::BoundColumnFamily>>`
 *   `pub fn batch_writer(&self, cf_name: &str) -> rocksolid::batch::BatchWriter<'_>`
+*   `pub fn flush_wal(&self, sync: bool) -> rocksolid::error::StoreResult<()>`
+*   `pub fn flush_cf(&self, cf_name: &str) -> rocksolid::error::StoreResult<()>`
+*   `pub fn flush_all_cfs(&self) -> rocksolid::error::StoreResult<()>`
 *   *(Implements `rocksolid::cf_store::CFOperations`)*
 
 **`rocksolid::store::RocksDbStore`**
@@ -41,6 +44,8 @@ This document provides a detailed API reference for the `rocksolid` library.
 *   `pub fn write_batch(&self) -> rocksdb::WriteBatch`
 *   `pub fn write(&self, batch: rocksdb::WriteBatch) -> rocksolid::error::StoreResult<()>`
 *   `pub fn batch_writer(&self) -> rocksolid::batch::BatchWriter<'_>` *(Targets default CF)*
+*   `pub fn flush_wal(&self, sync: bool) -> rocksolid::error::StoreResult<()>`
+*   `pub fn flush(&self) -> rocksolid::error::StoreResult<()>` *(Flushes default CF memtable)*
 *   *(Implements `rocksolid::store::DefaultCFOperations`)*
 
 **`rocksolid::tx::cf_tx_store::RocksDbCFTxnStore`**
@@ -88,7 +93,11 @@ This document provides a detailed API reference for the `rocksolid` library.
 *   `pub fn transaction_context(&self) -> rocksolid::tx::optimistic_context::OptimisticTransactionContext<'_>`
 *   `pub fn blind_transaction_context(&self) -> rocksolid::tx::optimistic_context::OptimisticTransactionContext<'_>`
 *   `pub fn optimistic_transaction(&self) -> rocksolid::tx::optimistic::OptimisticTransactionBuilder<'_, rocksolid::tx::policies::FixedRetry>`
+*   `pub fn flush_wal(&self, sync: bool) -> rocksolid::error::StoreResult<()>`
+*   `pub fn flush_cf(&self, cf_name: &str) -> rocksolid::error::StoreResult<()>`
+*   `pub fn flush_all_cfs(&self) -> rocksolid::error::StoreResult<()>`
 *   *(Implements `rocksolid::cf_store::CFOperations` for committed reads/writes.)*
+*   *(Note: the pessimistic `RocksDbCFTxnStore` has no flush methods — rust-rocksdb 0.24 does not expose flush APIs on `TransactionDB`.)*
 
 **`rocksolid::tx::optimistic_tx_store::RocksDbOptimisticTxnStore`**
 *Convenience wrapper for **optimistic** transactional default CF operations.*
@@ -99,6 +108,8 @@ This document provides a detailed API reference for the `rocksolid` library.
 *   `pub fn db_raw(&self) -> std::sync::Arc<rocksdb::OptimisticTransactionDB>`
 *   `pub fn transaction_context(&self) -> rocksolid::tx::optimistic_context::OptimisticTransactionContext<'_>`
 *   `pub fn blind_transaction_context(&self) -> rocksolid::tx::optimistic_context::OptimisticTransactionContext<'_>`
+*   `pub fn flush_wal(&self, sync: bool) -> rocksolid::error::StoreResult<()>`
+*   `pub fn flush(&self) -> rocksolid::error::StoreResult<()>` *(Flushes default CF memtable)*
 *   *(Implements `rocksolid::store::DefaultCFOperations` for committed reads/writes.)*
 
 ---
@@ -259,9 +270,12 @@ This document provides a detailed API reference for the `rocksolid` library.
 *   `pub recovery_mode: Option<rocksolid::config::RecoveryMode>`
 *   `pub enable_statistics: Option<bool>`
 *   `pub engine: rocksolid::tx::cf_tx_store::TransactionalEngine`
-*   `pub custom_options_db_and_cf: rocksolid::tx::cf_tx_store::CustomDbAndCfCb`
-*   `pub type CustomDbAndCfFn = dyn Fn(&mut rocksolid::tuner::Tunable<rocksdb::Options>, &mut std::collections::HashMap<String, rocksolid::tuner::Tunable<rocksdb::Options>>) + Send + Sync + 'static;`
+*   `pub custom_options_db_and_cf: rocksolid::tx::cf_tx_store::CustomDbAndCfCb` — invoked once **per CF** with the CF's name and its `Tunable<Options>`. It never sees DB-wide options.
+*   `pub custom_options_db: rocksolid::tx::cf_tx_store::CustomDbCb` — invoked once with the **DB-wide** `Tunable<Options>` (after hard settings and `db_tuning_profile` are applied, immediately before open). Use this for raw DB-wide options such as `max_total_wal_size`, `wal_ttl_seconds`, `atomic_flush`, etc.
+*   `pub type CustomDbAndCfFn = dyn Fn(&str, &mut rocksolid::tuner::Tunable<rocksdb::Options>) + Send + Sync + 'static;`
 *   `pub type CustomDbAndCfCb = Option<Box<CustomDbAndCfFn>>;`
+*   `pub type CustomDbFn = dyn Fn(&mut rocksolid::tuner::Tunable<rocksdb::Options>) + Send + Sync + 'static;`
+*   `pub type CustomDbCb = Option<Box<CustomDbFn>>;`
 
 **Enum `rocksolid::tx::cf_tx_store::TransactionalEngine`**
 *   `Pessimistic(rocksdb::TransactionDBOptions)`
@@ -280,7 +294,8 @@ This document provides a detailed API reference for the `rocksolid` library.
 *   `pub parallelism: Option<i32>`
 *   `pub enable_statistics: Option<bool>`
 *   `pub txn_db_options: Option<rocksdb::TransactionDBOptions>`
-*   `pub custom_options_default_cf_and_db: rocksolid::tx::tx_store::CustomDbAndDefaultCb`
+*   `pub custom_options_default_cf_and_db: rocksolid::tx::tx_store::CustomDbAndDefaultCb` — invoked for the **default CF's** options only (the `&str` is `"default"`); despite the name, it never sees DB-wide options.
+*   `pub custom_options_db: rocksolid::tx::cf_tx_store::CustomDbCb` — invoked once with the **DB-wide** `Tunable<Options>`.
 *   `pub type CustomDbAndDefaultFn = dyn for<'a> Fn(&'a str, &'a mut rocksolid::tuner::Tunable<rocksdb::Options>) + Send + Sync + 'static;`
 *   `pub type CustomDbAndDefaultCb = Option<Box<CustomDbAndDefaultFn>>;`
 
@@ -293,7 +308,8 @@ This document provides a detailed API reference for the `rocksolid` library.
 *   `pub parallelism: Option<i32>`
 *   `pub recovery_mode: Option<rocksolid::config::RecoveryMode>`
 *   `pub enable_statistics: Option<bool>`
-*   `pub custom_options_db_and_cf: rocksolid::tx::cf_tx_store::CustomDbAndCfCb`
+*   `pub custom_options_db_and_cf: rocksolid::tx::cf_tx_store::CustomDbAndCfCb` — invoked once **per CF**; never sees DB-wide options.
+*   `pub custom_options_db: rocksolid::tx::cf_tx_store::CustomDbCb` — invoked once with the **DB-wide** `Tunable<Options>`.
 
 **Struct `rocksolid::tx::cf_optimistic_tx_store::CFOptimisticTxnConfig`**
 *   `pub base_config: rocksolid::config::BaseCfConfig`
@@ -304,10 +320,18 @@ This document provides a detailed API reference for the `rocksolid` library.
 *   `pub default_cf_tuning_profile: Option<rocksolid::tuner::TuningProfile>`
 *   `pub default_cf_merge_operator: Option<rocksolid::config::MergeOperatorConfig>`
 *   `pub compaction_filter_router: Option<rocksolid::config::RockSolidCompactionFilterRouterConfig>` (for default CF)
-*   `pub custom_options_default_cf_and_db: rocksolid::tx::tx_store::CustomDbAndDefaultCb`
+*   `pub custom_options_default_cf_and_db: rocksolid::tx::tx_store::CustomDbAndDefaultCb` — invoked for the **default CF's** options only; never sees DB-wide options.
+*   `pub custom_options_db: rocksolid::tx::cf_tx_store::CustomDbCb` — invoked once with the **DB-wide** `Tunable<Options>`.
 *   `pub recovery_mode: Option<rocksolid::config::RecoveryMode>`
 *   `pub parallelism: Option<i32>`
 *   `pub enable_statistics: Option<bool>`
+
+**Struct `rocksolid::tuner::Tunable<T>`** *(wrapper used by tuning profiles and all `custom_options_*` callbacks; `T` is `rocksdb::Options`)*
+*   `pub inner: T` — the raw `rocksdb::Options`. **Escape hatch:** any option without a dedicated setter below can be set directly on `inner` (e.g. `t.inner.set_max_total_wal_size(..)`); doing so bypasses the lock tracking.
+*   `pub fn new(inner: T) -> Self`
+*   `pub fn into_inner(self) -> T`
+*   `pub fn is_locked(&self, key: &'static str) -> bool`
+*   Generated setter pairs: `set_X(..)` applies and **locks** the option; `tune_X(..)` applies only if not already locked (used by profiles so explicit settings win). DB-level: `set_create_if_missing`, `set_create_missing_column_families`, `set_increase_parallelism`, `set_max_open_files`, `set_max_background_jobs`, `set_stats_dump_period_sec`, `set_rate_limiter`, `set_bytes_per_sync`, `set_wal_bytes_per_sync`, `set_allow_concurrent_memtable_write`, `set_enable_write_thread_adaptive_yield`, `set_atomic_flush`, `set_max_total_wal_size`, `set_wal_ttl_seconds`, `set_wal_size_limit_mb`, `set_db_write_buffer_size`, `set_use_fsync`. CF-level: `set_write_buffer_size`, `set_max_write_buffer_number`, `set_num_levels`, `set_level0_*_trigger`, `set_target_file_size_base`, `set_max_bytes_for_level_base`, `set_max_compaction_bytes`, `set_memtable_*`, `set_optimize_*`, plus manual pairs for `set_row_cache`, `set_write_buffer_manager`, `set_block_based_table_factory`, `set_compaction_style`, `set_compression_type`, `set_bottommost_compression_type`, and compaction options.
 
 ---
 

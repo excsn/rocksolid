@@ -32,6 +32,11 @@ use std::{collections::HashMap, fmt::Debug, path::Path, sync::Arc};
 pub type CustomDbAndCfFn = dyn Fn(&str, &mut Tunable<RocksDbOptions>) + Send + Sync + 'static;
 pub type CustomDbAndCfCb = Option<Box<CustomDbAndCfFn>>;
 
+/// Callback for customizing the DB-wide `Options` (e.g. WAL bounds like
+/// `max_total_wal_size`) before the database is opened.
+pub type CustomDbFn = dyn Fn(&mut Tunable<RocksDbOptions>) + Send + Sync + 'static;
+pub type CustomDbCb = Option<Box<CustomDbFn>>;
+
 /// Defines the transactional database engine to use.
 pub enum TransactionalEngine {
   Pessimistic(TransactionDBOptions),
@@ -71,6 +76,8 @@ pub struct RocksDbTransactionalStoreConfig {
   pub column_family_configs: HashMap<String, CFTxConfig>,
   pub column_families_to_open: Vec<String>,
   pub custom_options_db_and_cf: CustomDbAndCfCb,
+  /// Customizes the DB-wide `Options` after hard settings and tuning profile are applied.
+  pub custom_options_db: CustomDbCb,
   // DB-wide hard settings
   pub recovery_mode: Option<RecoveryMode>,
   pub parallelism: Option<i32>,
@@ -91,6 +98,7 @@ impl Debug for RocksDbTransactionalStoreConfig {
         "custom_options_db_and_cf_is_some",
         &self.custom_options_db_and_cf.is_some(),
       )
+      .field("custom_options_db_is_some", &self.custom_options_db.is_some())
       .field("recovery_mode", &self.recovery_mode)
       .field("parallelism", &self.parallelism)
       .field("enable_statistics", &self.enable_statistics)
@@ -159,6 +167,7 @@ impl RocksDbCFTxnStore {
       cfg.recovery_mode,
       cfg.enable_statistics,
       &cfg.db_tuning_profile,
+      cfg.custom_options_db.as_deref(),
     );
 
     // TransactionDB does not have its own destroy method. Use StandardDB::destroy.

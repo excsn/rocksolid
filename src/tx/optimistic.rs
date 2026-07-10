@@ -55,14 +55,10 @@ impl<'store, RTP: RetryPolicy + Clone> OptimisticTransactionBuilder<'store, RTP>
 
   pub fn execute_with_snapshot<F, R>(&self, mut operation: F) -> StoreResult<R>
   where
-    F: FnMut(
-      // The closure now receives the TRANSACTION object
-      &Transaction<'_, OptimisticTransactionDB>,
-    ) -> StoreResult<R>,
+    F: FnMut(&Transaction<'_, OptimisticTransactionDB>) -> StoreResult<R>,
   {
     for i in 0.. {
       // Create a new transaction for each attempt.
-      // This is the correct way to get a snapshot for conflict detection.
       let write_opts = WriteOptions::new();
       let mut opt_txn_opts = OptimisticTransactionOptions::new();
       opt_txn_opts.set_snapshot(true); // Enable conflict detection

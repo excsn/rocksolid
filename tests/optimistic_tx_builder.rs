@@ -4,9 +4,7 @@ use common::setup_logging;
 use rocksolid::tx::{
   cf_optimistic_tx_store::{RocksDbCFOptimisticTxnStore, RocksDbCFOptimisticTxnStoreConfig},
   policies::{FixedRetry, NoRetry},
-  // We no longer use these extension traits here
 };
-// We need serialization helpers and StoreError
 use rocksolid::{
   CFOperations, StoreError, StoreResult,
   serialization::{deserialize_value, serialize_value},
@@ -26,8 +24,6 @@ struct Account {
   balance: i64,
   version: u64,
 }
-
-// setup_store helper is already correct from the previous step.
 
 fn setup_store(test_name: &str) -> (TempDir, RocksDbCFOptimisticTxnStore) {
   setup_logging();
@@ -75,7 +71,6 @@ fn test_builder_success_with_snapshot() -> StoreResult<()> {
     },
   )?;
 
-  // FIX: Update the closure to use the transaction object
   let result = store.optimistic_transaction().execute_with_snapshot(|txn| {
     let cf_handle = store.get_cf_handle(CF_ACCOUNTS)?;
 
@@ -117,7 +112,6 @@ fn test_builder_success_unisolated() -> StoreResult<()> {
 
   store.put(CF_METADATA, "counter", &100i64)?;
 
-  // FIX: Update the closure to use the transaction object
   let result = store.optimistic_transaction().execute_unisolated(|txn| {
     let cf_handle = store.get_cf_handle(CF_METADATA)?;
 
@@ -152,7 +146,6 @@ fn test_builder_business_logic_error_no_retry() -> StoreResult<()> {
     },
   )?;
 
-  // FIX: Update the closure
   let result = store.optimistic_transaction().execute_with_snapshot(|txn| {
     let cf_handle = store.get_cf_handle(CF_ACCOUNTS)?;
     let from_bytes = txn.get_pinned_cf(&cf_handle, "acc_a")?.unwrap();
@@ -201,7 +194,6 @@ fn test_builder_conflict_with_retry_succeeds() -> StoreResult<()> {
         max_attempts: 5,
         backoff: Duration::from_millis(20),
       })
-      // FIX: Update the closure
       .execute_with_snapshot(|txn| {
         let cf_handle = store_clone.get_cf_handle(CF_ACCOUNTS)?;
         let acc_bytes = txn.get_pinned_cf(&cf_handle, "acc_shared")?.unwrap();
@@ -260,7 +252,6 @@ fn test_builder_conflict_with_no_retry_fails() -> StoreResult<()> {
     store_clone
       .optimistic_transaction()
       .with_retry_policy(NoRetry)
-      // FIX: Update the closure
       .execute_with_snapshot(|txn| {
         let cf_handle = store_clone.get_cf_handle(CF_ACCOUNTS)?;
         let acc_bytes = txn.get_pinned_cf(&cf_handle, "acc_shared")?.unwrap();

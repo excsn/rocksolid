@@ -1,12 +1,11 @@
 use rocksdb::{
   BlockBasedOptions,
   Cache,
-  DBCompactionStyle,  // Added for manual set_compaction_style
-  DBCompressionType,  // Added for manual set_compression_type/set_bottommost_compression_type
+  DBCompactionStyle,
+  DBCompressionType,
   FifoCompactOptions,
   Options,
-
-  UniversalCompactOptions, // Added for manual set_universal_compaction_options
+  UniversalCompactOptions,
   WriteBufferManager,
 };
 use std::collections::HashSet;
@@ -122,6 +121,21 @@ tunable_methods! {
     fn set_atomic_flush(&mut self, val: bool) => set_atomic_flush {
         key: "db_atomic_flush"
     },
+    fn set_max_total_wal_size(&mut self, size: u64) => set_max_total_wal_size {
+        key: "db_max_total_wal_size"
+    },
+    fn set_wal_ttl_seconds(&mut self, secs: u64) => set_wal_ttl_seconds {
+        key: "db_wal_ttl_seconds"
+    },
+    fn set_wal_size_limit_mb(&mut self, size: u64) => set_wal_size_limit_mb {
+        key: "db_wal_size_limit_mb"
+    },
+    fn set_db_write_buffer_size(&mut self, size: usize) => set_db_write_buffer_size {
+        key: "db_write_buffer_size"
+    },
+    fn set_use_fsync(&mut self, val: bool) => set_use_fsync {
+        key: "db_use_fsync"
+    },
 
     // --- CF-Level / DB-default (Numerical/Bool/Duration types) ---
     fn set_write_buffer_size(&mut self, size: usize) => set_write_buffer_size {
@@ -170,8 +184,6 @@ tunable_methods! {
 
 
 // Manual implementations for Options methods that need special handling or types not fitting the macro easily.
-// This block now reflects your "CORRECT CODE" for tunable.rs, with set_prefix_extractor REMOVED,
-// and new methods added based on profiles.rs usage.
 impl Tunable<Options> {
   
   /// (DB-level) Sets the row cache (shared block cache for the DB).
@@ -290,8 +302,4 @@ impl Tunable<Options> {
     self
   }
 
-  // NOTE: Methods for Env, Statistics, RateLimiter are NOT included here as they were not in your
-  // "CORRECT CODE" for the manual impl block and not directly indicated by profiles.rs usage pattern
-  // for Tunable<Options>. If needed by profiles or direct config,
-  // they would need to be added to this manual impl block.
 }

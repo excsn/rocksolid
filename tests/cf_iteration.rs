@@ -301,7 +301,6 @@ fn test_iter_raw_mode() -> StoreResult<()> {
       data: "gamma".to_string(),
       value_num: 50,
     };
-    // Assuming default serialization is bincode or similar used by your serialize_value/deserialize_kv
     let expected_val_bytes = serialize_value(&expected_val_struct).unwrap();
 
     assert_eq!(raw_key.as_slice(), expected_key.as_bytes());

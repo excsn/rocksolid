@@ -1,6 +1,6 @@
 //! Private helper functions for the transactional stores module.
 
-use super::cf_tx_store::{RocksDbTransactionalStoreConfig, TransactionalEngine};
+use super::cf_tx_store::{CustomDbFn, RocksDbTransactionalStoreConfig, TransactionalEngine};
 use crate::config::{convert_recovery_mode, default_full_merge, default_partial_merge};
 use crate::error::StoreResult;
 use crate::tuner::{PatternTuner, Tunable};
@@ -23,8 +23,6 @@ pub(super) fn _open_db_internal(
     cfg.column_families_to_open
   );
 
-  // --- This is the shared logic moved from the original RocksDbCFTxnStore::open ---
-
   let raw_db_opts = _build_db_wide_options(
     &cfg.path,
     Some(cfg.create_if_missing),
@@ -32,6 +30,7 @@ pub(super) fn _open_db_internal(
     cfg.recovery_mode,
     cfg.enable_statistics,
     &cfg.db_tuning_profile,
+    cfg.custom_options_db.as_deref(),
   );
 
   let mut cf_options_map_tunable: HashMap<String, Tunable<RocksDbOptions>> = HashMap::new();
@@ -105,9 +104,6 @@ pub(super) fn _open_db_internal(
     })
     .collect();
 
-  // --- End of shared logic ---
-
-  // The final step: call the correct `open` function based on the engine.
   match cfg.engine {
     TransactionalEngine::Pessimistic(txn_db_opts) => {
       let db = TransactionDB::open_cf_descriptors(&raw_db_opts, &txn_db_opts, &cfg.path, cf_descriptors)?;
@@ -120,7 +116,6 @@ pub(super) fn _open_db_internal(
   }
 }
 
-// This is the _build_db_wide_options helper, also moved here for encapsulation.
 pub(super) fn _build_db_wide_options(
   cfg_path: &str,
   cfg_create_if_missing: Option<bool>,
@@ -128,6 +123,7 @@ pub(super) fn _build_db_wide_options(
   cfg_recovery_mode: Option<crate::config::RecoveryMode>,
   cfg_enable_statistics: Option<bool>,
   cfg_db_tuning_profile: &Option<TuningProfile>,
+  cfg_custom_options_db: Option<&CustomDbFn>,
 ) -> RocksDbOptions {
   let mut db_opts_tunable = Tunable::new(RocksDbOptions::default());
 
@@ -150,6 +146,10 @@ pub(super) fn _build_db_wide_options(
 
   if let Some(profile) = cfg_db_tuning_profile {
     profile.tune_db_opts(cfg_path, &mut db_opts_tunable);
+  }
+
+  if let Some(custom_fn) = cfg_custom_options_db {
+    custom_fn(&mut db_opts_tunable);
   }
 
   db_opts_tunable.into_inner()

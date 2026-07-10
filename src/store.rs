@@ -1,5 +1,3 @@
-// rocksolid/src/store.rs
-
 use std::fmt::Debug;
 use std::hash::Hash;
 use std::path::Path;
@@ -10,13 +8,12 @@ use rocksdb::{Direction, WriteBatch, DEFAULT_COLUMN_FAMILY_NAME};
 use serde::{de::DeserializeOwned, Serialize};
 
 use crate::bytes::AsBytes;
-// --- Local Module Imports ---
-use crate::cf_store::{CFOperations, RocksDbCFStore}; // RocksDbCFStore and its trait
-use crate::config::{RocksDbCFStoreConfig, RocksDbStoreConfig}; // New config structs
+use crate::cf_store::{CFOperations, RocksDbCFStore};
+use crate::config::{RocksDbCFStoreConfig, RocksDbStoreConfig};
 use crate::error::StoreResult;
 use crate::iter::{IterConfig, IterationResult};
 use crate::types::{IterationControlDecision, MergeValue, ValueWithExpiry};
-use crate::{BatchWriter, StoreError}; // Types used in method signatures
+use crate::{BatchWriter, StoreError};
 
 pub trait DefaultCFOperations {
   // --- Read Operations ---
@@ -209,6 +206,16 @@ impl RocksDbStore {
   /// on a store initially opened via `RocksDbStore`.
   pub fn cf_store(&self) -> Arc<RocksDbCFStore> {
     self.cf_store.clone()
+  }
+
+  /// Flushes the Write-Ahead Log to the filesystem. If `sync` is true, the file is fsynced.
+  pub fn flush_wal(&self, sync: bool) -> StoreResult<()> {
+    self.cf_store.flush_wal(sync)
+  }
+
+  /// Flushes the default Column Family's memtable to SST files on disk.
+  pub fn flush(&self) -> StoreResult<()> {
+    self.cf_store.flush_cf(rocksdb::DEFAULT_COLUMN_FAMILY_NAME)
   }
 
   pub fn batch_writer(&self) -> BatchWriter<'_> {

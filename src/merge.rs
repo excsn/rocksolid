@@ -1,6 +1,6 @@
 use std::fmt::Debug;
 
-use crate::config::{default_full_merge, default_partial_merge}; // Import defaults
+use crate::config::{default_full_merge, default_partial_merge};
 use crate::error::{StoreError, StoreResult};
 use crate::{deserialize_value, MergeValue, ValueWithExpiry};
 use matchit::{Params, Router};

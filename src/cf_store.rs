@@ -14,12 +14,9 @@ use rocksdb::{ColumnFamilyDescriptor, DB, Direction, Options as RocksDbOptions, 
 use serde::{Serialize, de::DeserializeOwned};
 use std::collections::HashSet;
 use std::hash::Hash;
-use std::{collections::HashMap, fmt::Debug, path::Path, sync::Arc}; // For key constraints
+use std::{collections::HashMap, fmt::Debug, path::Path, sync::Arc};
 
 // --- CfOperations Trait (Public API for CF-aware operations) ---
-// This trait defines the public interface for a CF-aware store.
-// RocksDbCFStore will implement this.
-// Methods will take cf_name: &str instead of TargetCf.
 
 pub trait CFOperations {
   // --- Read Operations ---
@@ -163,10 +160,7 @@ impl Debug for RocksDbCFStore {
   fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
     f.debug_struct("RocksDbCFStore")
       .field("path", &self.path)
-      // For db, we can't debug Arc<DB> directly if DB isn't Debug.
-      // We can indicate its presence or use a placeholder.
-      .field("db", &"<Arc<rocksdb::DB>>") // Placeholder
-      // For cf_handles, list the keys (CF names) as ColumnFamily is not Debug
+      .field("db", &"<Arc<rocksdb::DB>>")
       .field("cf_names", &self.cf_names.iter().collect::<Vec<&String>>())
       .finish()
   }
@@ -208,7 +202,6 @@ impl RocksDbCFStore {
         // There isn't a direct `disable_statistics`. If a profile enables it,
         // and this hard setting is false, the user must ensure the profile
         // doesn't re-enable it or use custom_options to override.
-        // For now, we'll just log if false. This might need a `tune_disable_statistics` later.
         log::debug!(
           "Hard setting 'enable_statistics: false' noted. Ensure profiles or custom_options respect this if needed."
         );
@@ -389,6 +382,25 @@ impl RocksDbCFStore {
     self.db.clone()
   }
 
+  /// Flushes the Write-Ahead Log to the filesystem. If `sync` is true, the file is fsynced.
+  pub fn flush_wal(&self, sync: bool) -> StoreResult<()> {
+    self.db.flush_wal(sync).map_err(StoreError::RocksDb)
+  }
+
+  /// Flushes the memtable of a single Column Family to SST files on disk.
+  pub fn flush_cf(&self, cf_name: &str) -> StoreResult<()> {
+    let handle = self.get_cf_handle(cf_name)?;
+    self.db.flush_cf(&handle).map_err(StoreError::RocksDb)
+  }
+
+  /// Flushes the memtables of all opened Column Families to SST files on disk.
+  pub fn flush_all_cfs(&self) -> StoreResult<()> {
+    for cf_name in &self.cf_names {
+      self.flush_cf(cf_name)?;
+    }
+    Ok(())
+  }
+
   /// Creates a `BatchWriter` for this store, allowing atomic operations across CFs.
   pub fn batch_writer(&self, cf_name: &str) -> BatchWriter<'_> {
     BatchWriter::new(self, cf_name.to_string()) // new_cf will be a new constructor in BatchWriter
@@ -521,11 +533,7 @@ impl CFOperations for RocksDbCFStore {
     }
     let serialized_keys_refs: Vec<_> = keys.iter().map(|k| serialize_key(k)).collect::<StoreResult<_>>()?;
 
-    // RocksDB multi_get_cf expects Vec<(Arc<ColumnFamily>, K)>.
-    // Or for default CF, multi_get expects Vec<K>.
-    // This is a bit awkward. For now, let's do a loop for simplicity if not default.
-    // A more optimized version might prepare Vec<(CfHandle, KeyBytes)> for DB::multi_get_cf_opt.
-
+    // Default CF uses DB::multi_get; named CFs use multi_get_cf with a per-key handle.
     if cf_name == rocksdb::DEFAULT_COLUMN_FAMILY_NAME {
       let results_from_db = self.db.multi_get(&serialized_keys_refs);
       results_from_db

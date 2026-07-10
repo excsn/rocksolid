@@ -28,7 +28,6 @@ fn main() -> StoreResult<()> {
     create_if_missing: true,
     ..Default::default()
   };
-  // FIX: Open the store and immediately wrap in an Arc
   let store = Arc::new(RocksDbOptimisticTxnStore::open(config)?);
   println!("RocksDbOptimisticTxnStore opened successfully.");
 
@@ -72,7 +71,7 @@ fn main() -> StoreResult<()> {
     .cf_optimistic_txn_store()
     .optimistic_transaction()
     .execute_with_snapshot(move |txn| {
-      // FIX: Create a longer-lived binding for the underlying store
+      // get_cf_handle borrows from the store, so it needs a longer-lived binding.
       let cf_store = store_for_txn.cf_optimistic_txn_store();
       let cf_handle = cf_store.get_cf_handle(rocksdb::DEFAULT_COLUMN_FAMILY_NAME)?;
 

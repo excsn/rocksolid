@@ -1,5 +1,3 @@
-// rocksolid/src/tx/tx_store.rs
-
 //! Provides the public `RocksDbTxnStore` for default Column Family transactional operations.
 
 use super::cf_tx_store::{CFTxConfig, RocksDbCFTxnStore, RocksDbTransactionalStoreConfig, TransactionalEngine};
@@ -10,9 +8,9 @@ use crate::error::{StoreError, StoreResult};
 use crate::iter::{IterConfig, IterationResult};
 use crate::store::DefaultCFOperations;
 use crate::tuner::{Tunable, TuningProfile};
-use crate::tx::cf_tx_store::CustomDbAndCfCb;
+use crate::tx::cf_tx_store::{CustomDbAndCfCb, CustomDbCb};
 use crate::types::{IterationControlDecision, MergeValue, ValueWithExpiry};
-use crate::{CFOperations, RockSolidCompactionFilterRouterConfig, serialization}; // For direct store methods like set/get on committed state
+use crate::{CFOperations, RockSolidCompactionFilterRouterConfig, serialization};
 
 use bytevec::ByteDecodable;
 use rocksdb::{
@@ -34,6 +32,8 @@ pub struct RocksDbTxnStoreConfig {
   pub default_cf_merge_operator: Option<MergeOperatorConfig>,
   pub compaction_filter_router: Option<RockSolidCompactionFilterRouterConfig>,
   pub custom_options_default_cf_and_db: CustomDbAndDefaultCb,
+  /// Customizes the DB-wide `Options` after hard settings and tuning profile are applied.
+  pub custom_options_db: CustomDbCb,
   pub recovery_mode: Option<RecoveryMode>,
   pub parallelism: Option<i32>,
   pub enable_statistics: Option<bool>,
@@ -48,6 +48,7 @@ impl Default for RocksDbTxnStoreConfig {
       default_cf_tuning_profile: None,
       default_cf_merge_operator: None,
       custom_options_default_cf_and_db: None,
+      custom_options_db: None,
       recovery_mode: None,
       parallelism: None,
       enable_statistics: None,
@@ -98,7 +99,8 @@ impl From<RocksDbTxnStoreConfig> for RocksDbTransactionalStoreConfig {
       db_tuning_profile: None,
       column_family_configs: cf_configs,
       column_families_to_open: vec![rocksdb::DEFAULT_COLUMN_FAMILY_NAME.to_string()],
-      custom_options_db_and_cf: custom_db_and_all_cf_callback, // <-- CORRECTLY POPULATED
+      custom_options_db_and_cf: custom_db_and_all_cf_callback,
+      custom_options_db: cfg.custom_options_db,
       recovery_mode: cfg.recovery_mode,
       parallelism: cfg.parallelism,
       enable_statistics: cfg.enable_statistics,
@@ -162,8 +164,6 @@ impl DefaultCFOperations for RocksDbTxnStore {
     K: AsBytes + Hash + Eq + PartialEq + Debug,
     V: DeserializeOwned + Debug,
   {
-    // Ideal: self.cf_txn_store.get_cf(rocksdb::DEFAULT_COLUMN_FAMILY_NAME, key)
-    // Direct for now:
     let ser_key = serialization::serialize_key(key)?;
     match self.cf_store.db_txn_raw().get_pinned(&ser_key)? {
       Some(v) => serialization::deserialize_value(&v).map(Some),

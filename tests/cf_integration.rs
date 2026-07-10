@@ -1,5 +1,3 @@
-// rocksolid/tests/cf_integration_tests.rs
-
 mod common;
 
 use common::setup_logging;
@@ -161,7 +159,7 @@ fn default_cf_store_config_for_test(db_name: &str) -> RocksDbCFStoreConfig {
   let mut default_cf_configs_map = HashMap::new();
   default_cf_configs_map.insert(
     DEFAULT_CF_NAME.to_string(),
-    BaseCfConfig::default(), // Assuming BaseCfConfig has a sensible Default
+    BaseCfConfig::default(),
   );
 
   RocksDbCFStoreConfig {
@@ -542,10 +540,7 @@ fn test_default_store_access_underlying_cf_store() {
   let retrieved: Option<TestData> = cf_store_ref.get(DEFAULT_CF_NAME, "key_direct").unwrap();
   assert_eq!(retrieved, Some(test_val.clone()));
 
-  // Get BatchWriter for default CF via RocksDbStore (which internally calls RocksDbCFStore::batch_writer)
-  // store.batch_writer() should return BatchWriter directly if the StoreResult was removed from its signature.
-  // If store.batch_writer() still returns StoreResult, then add .unwrap().
-  let mut batch = store.batch_writer(); // New API: batch_writer on RocksDbStore now implicitly default CF
+  let mut batch = store.batch_writer(); // targets the default CF
   let batch_val = TestData {
     id: 201,
     data: "batch_via_cf_store_ref".into(),

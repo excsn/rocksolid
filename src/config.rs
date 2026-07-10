@@ -1,51 +1,20 @@
 //! Configuration structures and helpers for the RocksDB store.
-//! Includes new CF-aware configurations and maintains the original RocksDbConfig
-//! for backward compatibility (e.g., for the default-CF transactional store).
 
 use crate::tuner::{Tunable, TuningProfile};
 use crate::StoreError;
 use rocksdb::{
     MergeOperands, Options as RocksDbOptions, DBRecoveryMode as RocksDbRecoveryMode,
-    DBCompressionType as RocksDbCompressionType, SliceTransform,
 };
 use std::collections::HashMap;
 use std::fmt::Debug;
 use std::str::FromStr;
 use std::sync::Arc;
-use std::cmp::Ordering;
 
 // --- SECTION 1: Configuration ---
 
-/// Available compression types for RocksDB (Original Enum).
+/// Write Ahead Log (WAL) recovery modes for RocksDB.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum CompressionType {
-  None, Bz2, Lz4, Lz4hc, Snappy, Zlib, Zstd,
-}
-
-// --- Implementation for CompressionType ---
-impl FromStr for CompressionType {
-  type Err = StoreError;
-
-  fn from_str(value: &str) -> Result<Self, Self::Err> {
-    match value.to_lowercase().as_str() {
-      "none" => Ok(CompressionType::None),
-      "bz2" => Ok(CompressionType::Bz2),
-      "lz4" => Ok(CompressionType::Lz4),
-      "lz4hc" => Ok(CompressionType::Lz4hc),
-      "snappy" => Ok(CompressionType::Snappy),
-      "zlib" => Ok(CompressionType::Zlib),
-      "zstd" => Ok(CompressionType::Zstd),
-      _ => Err(StoreError::InvalidConfiguration(value.to_string())),
-    }
-  }
-}
-
-/// Write Ahead Log (WAL) recovery modes for RocksDB (Original Enum, can be shared or duplicated if slightly different).
-/// For simplicity, we'll use a single RecoveryMode definition if they are identical.
-/// If the new RecoveryMode is slightly different, we'd rename this one (e.g., OldRecoveryMode).
-/// Assuming they are the same for now.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum RecoveryMode { // This is now also used by new configs.
+pub enum RecoveryMode {
   AbsoluteConsistency,
   PointInTime,
   SkipAnyCorruptedRecord,
@@ -69,10 +38,7 @@ impl FromStr for RecoveryMode {
   }
 }
 
-/// Type alias for a custom comparator function (Original).
-pub type ComparatorCallback = Box<dyn Fn(&[u8], &[u8]) -> Ordering + Send + Sync + 'static>;
-
-/// Type alias for the function signature required by RocksDB merge operators (Original, can be shared).
+/// Type alias for the function signature required by RocksDB merge operators.
 pub type MergeFn =
   fn(new_key: &[u8], existing_val: Option<&[u8]>, operands: &MergeOperands) -> Option<Vec<u8>>;
 
@@ -111,7 +77,7 @@ pub(crate) fn default_partial_merge(
   return None;
 }
 
-/// Configuration for a single merge operator (Original Struct).
+/// Configuration for a single merge operator.
 #[derive(Clone)]
 pub struct MergeOperatorConfig {
   pub name: String,
@@ -151,51 +117,6 @@ impl std::fmt::Debug for RockSolidCompactionFilterRouterConfig {
       // Printing the function pointer itself isn't very informative
       .field("filter_fn_ptr_is_set", &true)
       .finish()
-  }
-}
-
-/// Main configuration struct for opening a `RocksDbStore` (Original Struct).
-/// This is preserved for backward compatibility, especially for `RocksDbTxnStore`.
-pub struct RocksDbConfig {
-  pub path: String,
-  pub recovery_mode: RecoveryMode, // Shared enum
-  pub compression: CompressionType, // Original CompressionType
-  pub create_if_missing: bool,
-  pub enable_statistics: bool,
-  pub parallelism: usize,
-  pub comparator: Option<(&'static str, ComparatorCallback)>,
-  pub merge_operators: Vec<MergeOperatorConfig>, // Original MergeOperatorConfig
-  pub prefix_extractor: Option<SliceTransform>, // Arc<dyn SliceTransform> was used before
-  pub custom_options: Option<Arc<dyn Fn(&mut RocksDbOptions) + Send + Sync>>,
-}
-
-impl Default for RocksDbConfig {
-  fn default() -> Self {
-    RocksDbConfig {
-      path: "./rocksdb_data_compat".to_string(), // Path might differ from new defaults
-      recovery_mode: RecoveryMode::PointInTime,
-      compression: CompressionType::Lz4,
-      create_if_missing: true,
-      enable_statistics: false,
-      parallelism: num_cpus::get().max(2),
-      comparator: None,
-      merge_operators: vec![],
-      prefix_extractor: None,
-      custom_options: None,
-    }
-  }
-}
-
-// Helper Functions for Original RocksDbConfig (internal or pub(crate))
-pub fn convert_compression_type(ct: CompressionType) -> RocksDbCompressionType {
-  match ct {
-    CompressionType::None => RocksDbCompressionType::None,
-    CompressionType::Bz2 => RocksDbCompressionType::Bz2,
-    CompressionType::Lz4 => RocksDbCompressionType::Lz4,
-    CompressionType::Lz4hc => RocksDbCompressionType::Lz4hc,
-    CompressionType::Snappy => RocksDbCompressionType::Snappy,
-    CompressionType::Zlib => RocksDbCompressionType::Zlib,
-    CompressionType::Zstd => RocksDbCompressionType::Zstd,
   }
 }
 
@@ -469,7 +390,7 @@ impl From<RocksDbStoreConfig> for RocksDbCFStoreConfig {
       db_tuning_profile: None, 
       column_family_configs: cf_configs,
       column_families_to_open: vec![rocksdb::DEFAULT_COLUMN_FAMILY_NAME.to_string()],
-      custom_options_db_and_cf: custom_db_and_cf_callback, // Now correctly typed
+      custom_options_db_and_cf: custom_db_and_cf_callback,
       recovery_mode: cfg.recovery_mode,
       parallelism: cfg.parallelism,
       enable_statistics: cfg.enable_statistics,

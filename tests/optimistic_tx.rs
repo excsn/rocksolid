@@ -1,15 +1,11 @@
-// rocksolid/tests/optimistic_tx_tests.rs
-
 mod common;
 
 use common::setup_logging;
 use rocksolid::store::DefaultCFOperations;
 use rocksolid::tx::optimistic_tx_store::{RocksDbOptimisticTxnStore, RocksDbOptimisticTxnStoreConfig};
 use rocksolid::{StoreError};
-
 use rocksdb::ErrorKind;
 use serde::{Deserialize, Serialize};
-use std::path::Path;
 use std::thread;
 use std::time::Duration;
 use tempfile::TempDir;

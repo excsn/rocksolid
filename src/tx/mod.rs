@@ -16,9 +16,8 @@ pub mod optimistic_context;
 use crate::bytes::AsBytes;
 
 use super::error::{StoreError, StoreResult};
-use super::serialization; // Use helpers from the serialization module
+use super::serialization;
 use super::types::MergeValue;
- // Import the generic store definition
 
 use rocksdb::{
   Transaction,

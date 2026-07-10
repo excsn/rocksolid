@@ -12,8 +12,9 @@ This guide provides detailed examples and a comprehensive overview of how to use
 6.  [Detailed Configuration](#detailed-configuration)
     *   [Non-Transactional CF-Aware (`RocksDbCFStoreConfig`)](#non-transactional-cf-aware-rocksdbcfstoreconfig)
     *   [Non-Transactional Default-CF (`RocksDbStoreConfig`)](#non-transactional-default-cf-rocksdbsstoreconfig)
-    *   [Transactional CF-Aware (`RocksDbCFTxnStoreConfig`)](#transactional-cf-aware-rocksdbtcftxnstoreconfig)
+    *   [Transactional CF-Aware (`RocksDbTransactionalStoreConfig`)](#transactional-cf-aware-rocksdbtransactionalstoreconfig)
     *   [Transactional Default-CF (`RocksDbTxnStoreConfig`)](#transactional-default-cf-rocksdbtxnstoreconfig)
+    *   [Custom Options & the `Tunable` Wrapper](#custom-options--the-tunable-wrapper)
     *   [Comparators (`RockSolidComparatorOpt`)](#comparators-rocksolidcomparatoropt)
 7.  [Opening & Managing Stores](#opening--managing-stores)
 8.  [CF-Aware Operations (`CFOperations` Trait)](#cf-aware-operations-cfoperations-trait)
@@ -379,7 +380,7 @@ use rocksolid::config::{
     RockSolidComparatorOpt, RecoveryMode, RockSolidCompactionFilterRouterConfig,
     CompactionFilterRouterFnPtr
 };
-use rocksolid::tuner::{Tunable, TuningProfile, profiles::IoCapOpts}; // Corrected path for IoCapOpts
+use rocksolid::tuner::{Tunable, TuningProfile, profiles::IoCapOpts};
 use rocksdb::Options as RocksDbOptions;
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -466,15 +467,14 @@ let store_config = RocksDbStoreConfig {
 ```
 *   `custom_options_default_cf_and_db` callback receives `Tunable<RocksDbOptions>` for DB-wide options and `Tunable<RocksDbOptions>` for the default CF's options.
 
-### Transactional CF-Aware (`RocksDbCFTxnStoreConfig`)
+### Transactional CF-Aware (`RocksDbTransactionalStoreConfig`)
 
 Configuration for `RocksDbCFTxnStore`.
 
 ```rust
-use rocksolid::tx::cf_tx_store::{RocksDbCFTxnStoreConfig, CFTxConfig, CustomDbAndCfCb};
+use rocksolid::tx::cf_tx_store::{RocksDbTransactionalStoreConfig, TransactionalEngine, CFTxConfig};
 use rocksolid::config::BaseCfConfig;
-use rocksolid::tuner::Tunable;
-use rocksdb::{Options as RocksDbOptions, TransactionDBOptions};
+use rocksdb::TransactionDBOptions;
 use std::collections::HashMap;
 
 let mut cf_txn_configs_map = HashMap::new();
@@ -483,9 +483,7 @@ cf_txn_configs_map.insert("orders_cf".to_string(), CFTxConfig {
 });
 cf_txn_configs_map.insert(rocksdb::DEFAULT_COLUMN_FAMILY_NAME.to_string(), CFTxConfig::default());
 
-let my_custom_cb_txn: CustomDbAndCfCb = None; 
-
-let cf_txn_store_config = RocksDbCFTxnStoreConfig {
+let cf_txn_store_config = RocksDbTransactionalStoreConfig {
     path: "/path/to/your_cf_txn_db".to_string(),
     create_if_missing: true,
     column_families_to_open: vec![
@@ -493,18 +491,22 @@ let cf_txn_store_config = RocksDbCFTxnStoreConfig {
         "orders_cf".to_string(),
     ],
     column_family_configs: cf_txn_configs_map,
-    db_tuning_profile: None,
-    parallelism: None,
-    recovery_mode: None,
-    enable_statistics: None,
-    custom_options_db_and_cf: my_custom_cb_txn, // Callback per CF: Fn(&str, &mut Tunable<RocksDbOptions>)
-    txn_db_options: Some(TransactionDBOptions::default()),
+    // Per-CF callback: Fn(&str, &mut Tunable<RocksDbOptions>) — never sees DB-wide options.
+    custom_options_db_and_cf: None,
+    // DB-wide callback: the only way to set raw DB-wide options (e.g. WAL bounds).
+    custom_options_db: Some(Box::new(|db_opts| {
+        db_opts.set_max_total_wal_size(256 * 1024 * 1024); // bound WAL growth / startup replay
+        db_opts.set_wal_ttl_seconds(600);
+    })),
+    engine: TransactionalEngine::Pessimistic(TransactionDBOptions::default()),
+    ..Default::default()
 };
 ```
 *   Structure is similar to `RocksDbCFStoreConfig`.
 *   `column_family_configs` uses `CFTxConfig` which wraps `BaseCfConfig` (allowing full CF features like compaction filters).
-*   Includes `txn_db_options: Option<rocksdb::TransactionDBOptions>` for RocksDB-level transaction settings.
-*   `custom_options_db_and_cf` here is `Option<Box<dyn for<'a> Fn(&'a str, &'a mut Tunable<RocksDbOptions>) + Send + Sync + 'static>>` (aliased as `CustomDbAndCfCb`). This callback is invoked for each CF specified in `column_families_to_open`, allowing CF-specific `rocksdb::Options` modification after profiles are applied.
+*   `engine` selects `TransactionalEngine::Pessimistic(TransactionDBOptions)` or `TransactionalEngine::Optimistic`.
+*   `custom_options_db_and_cf` is `Option<Box<dyn Fn(&str, &mut Tunable<RocksDbOptions>) + Send + Sync + 'static>>` (aliased as `CustomDbAndCfCb`). It is invoked once **per CF** in `column_families_to_open` with that CF's options. It does **not** receive DB-wide options.
+*   `custom_options_db` is `Option<Box<dyn Fn(&mut Tunable<RocksDbOptions>) + Send + Sync + 'static>>` (aliased as `CustomDbCb`). It is invoked once with the **DB-wide** options, after hard settings (`parallelism`, `recovery_mode`, `enable_statistics`) and `db_tuning_profile` are applied. Any option without a `Tunable` setter can be set via the public `inner` field: `db_opts.inner.set_atomic_flush(true)`.
 
 ### Transactional Default-CF (`RocksDbTxnStoreConfig`)
 
@@ -512,7 +514,7 @@ Simplified configuration for `RocksDbTxnStore`. Internally converted to `RocksDb
 
 ```rust
 use rocksolid::tx::tx_store::{RocksDbTxnStoreConfig, CustomDbAndDefaultCb};
-use rocksolid::config::MergeOperatorConfig; // Note: Uses original MergeOperatorConfig
+use rocksolid::config::MergeOperatorConfig;
 use rocksolid::tuner::Tunable;
 use rocksdb::{Options as RocksDbOptions, TransactionDBOptions};
 
@@ -527,14 +529,82 @@ let txn_store_config = RocksDbTxnStoreConfig {
     parallelism: None,
     recovery_mode: None,
     enable_statistics: None,
-    custom_options_default_cf_and_db: my_default_custom_cb_txn, // Callback for DB-wide & default CF options
+    custom_options_default_cf_and_db: my_default_custom_cb_txn, // Callback for default CF options only
+    custom_options_db: None, // Callback for DB-wide options (e.g. WAL bounds)
     txn_db_options: Some(TransactionDBOptions::default()),
+    ..Default::default()
 };
 ```
 *   Structure is similar to `RocksDbStoreConfig`.
 *   Includes `txn_db_options: Option<rocksdb::TransactionDBOptions>`.
 *   Uses the original `config::MergeOperatorConfig` for `default_cf_merge_operator`.
-*   `custom_options_default_cf_and_db` is `Option<Box<dyn for<'a> Fn(&'a str, &'a mut Tunable<RocksDbOptions>) + Send + Sync + 'static>>` (aliased as `CustomDbAndDefaultCb`). This is called only for the default CF and DB-wide options (the `&str` argument will be `rocksdb::DEFAULT_COLUMN_FAMILY_NAME`).
+*   `custom_options_default_cf_and_db` is `Option<Box<dyn for<'a> Fn(&'a str, &'a mut Tunable<RocksDbOptions>) + Send + Sync + 'static>>` (aliased as `CustomDbAndDefaultCb`). Despite the name, it is called only with the **default CF's** options (the `&str` argument is `rocksdb::DEFAULT_COLUMN_FAMILY_NAME`) — it never sees DB-wide options.
+*   `custom_options_db` (aliased as `CustomDbCb`) is called once with the **DB-wide** `Tunable<RocksDbOptions>` — use it for options like `max_total_wal_size`, `wal_ttl_seconds`, or `db_write_buffer_size`.
+
+### Custom Options & the `Tunable` Wrapper
+
+Every config struct exposes one or more `custom_options_*` callbacks. They are the escape
+hatch past tuning profiles: after hard settings (`parallelism`, `recovery_mode`,
+`enable_statistics`) and any `TuningProfile` are applied, your callback runs last and can
+set any raw `rocksdb::Options`.
+
+All callbacks receive `&mut Tunable<rocksdb::Options>`:
+
+*   `set_xxx(..)` applies the option and **locks** it, so a later `tune_xxx` (used by
+    profiles) cannot overwrite it.
+*   `tune_xxx(..)` applies the option only if it is not locked.
+*   `inner` is the **public** raw `rocksdb::Options`. Any option without a dedicated
+    `Tunable` setter can be set directly: `opts.inner.set_manual_wal_flush(true)`. This
+    bypasses lock tracking, which is fine inside a custom-options callback because it runs
+    after all profiles.
+
+Which callback sees what differs by store type — this matters:
+
+| Config struct | Callback field | Receives DB-wide options? | Receives CF options? |
+| --- | --- | --- | --- |
+| `RocksDbCFStoreConfig` (non-tx) | `custom_options_db_and_cf: Fn(&mut Tunable<Options>, &mut HashMap<String, Tunable<Options>>)` | **yes** (1st arg) | yes (map, keyed by CF name) |
+| `RocksDbStoreConfig` (non-tx) | `custom_options_default_cf_and_db: Fn(&mut Tunable<Options>, &mut Tunable<Options>)` | **yes** (1st arg) | yes (default CF, 2nd arg) |
+| `RocksDbTransactionalStoreConfig` / `RocksDbCFOptimisticTxnStoreConfig` | `custom_options_db_and_cf: Fn(&str, &mut Tunable<Options>)` | **no** — called once per CF | yes |
+| `RocksDbTxnStoreConfig` / `RocksDbOptimisticTxnStoreConfig` | `custom_options_default_cf_and_db: Fn(&str, &mut Tunable<Options>)` | **no** — default CF only | yes |
+| all four transactional configs | `custom_options_db: Fn(&mut Tunable<Options>)` | **yes** — called once | no |
+
+So on transactional stores, `custom_options_db` is the **only** way to set raw DB-wide
+options. This cannot be worked around after opening: rust-rocksdb does not bind
+`SetDBOptions`.
+
+**Example: bounding WAL growth / startup replay on a transactional store**
+
+```rust
+use rocksolid::tx::tx_store::RocksDbTxnStoreConfig;
+
+let config = RocksDbTxnStoreConfig {
+    path: "/path/to/db".to_string(),
+    create_if_missing: true,
+    custom_options_db: Some(Box::new(|db_opts| {
+        // Cap total WAL size; RocksDB flushes memtables holding the oldest
+        // WAL data once this is exceeded, letting the logs be released.
+        db_opts.set_max_total_wal_size(256 * 1024 * 1024);
+        // Bound archived WAL retention.
+        db_opts.set_wal_ttl_seconds(600);
+        db_opts.set_wal_size_limit_mb(512);
+        // Anything without a Tunable setter goes through `inner`:
+        db_opts.inner.set_keep_log_file_num(10);
+    })),
+    ..Default::default()
+};
+```
+
+DB-wide `Tunable` setters include: `set_max_total_wal_size`, `set_wal_ttl_seconds`,
+`set_wal_size_limit_mb`, `set_db_write_buffer_size`, `set_use_fsync`, `set_bytes_per_sync`,
+`set_wal_bytes_per_sync`, `set_atomic_flush`, `set_max_open_files`,
+`set_max_background_jobs`, `set_rate_limiter`, and more — see `tuner::Tunable` in the API
+reference. CF-level setters (`set_write_buffer_size`, compaction triggers, compression,
+block-based table options, …) are available on the per-CF `Tunable`s.
+
+Related: the stores expose flush conveniences (`flush_wal(sync)`, `flush_cf(name)`,
+`flush_all_cfs()` on CF-aware stores; `flush_wal(sync)` / `flush()` on default-CF
+wrappers). The pessimistic transactional stores are the exception — rust-rocksdb does not
+expose flush APIs on `TransactionDB`; use `db_txn_raw()` if you need raw access there.
 
 ### Comparators (`RockSolidComparatorOpt`)
 

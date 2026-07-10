@@ -1,5 +1,3 @@
-// rocksolid/src/tx/macros.rs
-
 //! Internal macros for transactional stores.
 
 #[macro_export]

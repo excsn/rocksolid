@@ -9,7 +9,7 @@ use rocksdb::WriteBatch;
 use serde::{de::DeserializeOwned, Serialize};
 use std::fmt::Debug;
 use std::hash::Hash;
-use std::mem::ManuallyDrop; // Import ManuallyDrop
+use std::mem::ManuallyDrop;
 
 /// Builds and executes a sequence of write operations atomically on a **single, specified Column Family**.
 ///

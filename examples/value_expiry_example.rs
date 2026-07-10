@@ -109,7 +109,7 @@ fn main() -> StoreResult<()> {
       );
       // Application would typically not use vwe.get()? here if expired.
     }
-    // RockSolid itself doesn't remove it; the application checks the expire_time.
+    // RockSolid doesn't remove it; the application checks the expire_time.
     assert!(
       vwe.expire_time <= current_time_secs(),
       "Object 1 should be considered expired now."

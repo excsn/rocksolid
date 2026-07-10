@@ -1,5 +1,3 @@
-// rocksolid/src/tx/optimistic_context.rs
-
 //! Provides the `OptimisticTransactionContext` struct for managing operations within a single optimistic transaction.
 
 use super::cf_optimistic_tx_store::RocksDbCFOptimisticTxnStore;

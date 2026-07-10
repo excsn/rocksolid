@@ -8,7 +8,7 @@ use crate::iter::{IterConfig, IterationResult};
 use crate::iter::helpers::{GeneralFactory, IterationHelper, PrefixFactory};
 use crate::serialization::{deserialize_kv, deserialize_kv_expiry, deserialize_value, serialize_key, serialize_value};
 use crate::tuner::TuningProfile;
-use crate::tx::cf_tx_store::{CustomDbAndCfCb, RocksDbTransactionalStoreConfig, TransactionalEngine};
+use crate::tx::cf_tx_store::{CustomDbAndCfCb, CustomDbCb, RocksDbTransactionalStoreConfig, TransactionalEngine};
 use crate::tx::optimistic::OptimisticTransactionBuilder;
 use crate::tx::{internal, FixedRetry, OptimisticTransactionContext};
 use crate::types::{IterationControlDecision, MergeValue, ValueWithExpiry};
@@ -34,6 +34,8 @@ pub struct RocksDbCFOptimisticTxnStoreConfig {
   pub column_family_configs: HashMap<String, CFOptimisticTxnConfig>,
   pub column_families_to_open: Vec<String>,
   pub custom_options_db_and_cf: CustomDbAndCfCb,
+  /// Customizes the DB-wide `Options` after hard settings and tuning profile are applied.
+  pub custom_options_db: CustomDbCb,
   pub recovery_mode: Option<RecoveryMode>,
   pub parallelism: Option<i32>,
   pub enable_statistics: Option<bool>,
@@ -51,6 +53,7 @@ impl Debug for RocksDbCFOptimisticTxnStoreConfig {
         "custom_options_db_and_cf_is_some",
         &self.custom_options_db_and_cf.is_some(),
       )
+      .field("custom_options_db_is_some", &self.custom_options_db.is_some())
       .field("recovery_mode", &self.recovery_mode)
       .field("parallelism", &self.parallelism)
       .field("enable_statistics", &self.enable_statistics)
@@ -80,6 +83,7 @@ impl From<RocksDbCFOptimisticTxnStoreConfig> for RocksDbTransactionalStoreConfig
       column_family_configs: cf_configs,
       column_families_to_open: cfg.column_families_to_open,
       custom_options_db_and_cf: cfg.custom_options_db_and_cf,
+      custom_options_db: cfg.custom_options_db,
       recovery_mode: cfg.recovery_mode,
       parallelism: cfg.parallelism,
       enable_statistics: cfg.enable_statistics,
@@ -147,6 +151,7 @@ impl RocksDbCFOptimisticTxnStore {
       unified_config.recovery_mode,
       unified_config.enable_statistics,
       &unified_config.db_tuning_profile,
+      unified_config.custom_options_db.as_deref(),
     );
 
     // OptimisticTransactionDB uses the standard DB's destroy method.
@@ -158,6 +163,25 @@ impl RocksDbCFOptimisticTxnStore {
   /// Useful for advanced operations not directly exposed by this library.
   pub fn db_raw(&self) -> Arc<OptimisticTransactionDB> {
     self.db.clone()
+  }
+
+  /// Flushes the Write-Ahead Log to the filesystem. If `sync` is true, the file is fsynced.
+  pub fn flush_wal(&self, sync: bool) -> StoreResult<()> {
+    self.db.flush_wal(sync).map_err(StoreError::RocksDb)
+  }
+
+  /// Flushes the memtable of a single Column Family to SST files on disk.
+  pub fn flush_cf(&self, cf_name: &str) -> StoreResult<()> {
+    let handle = self.get_cf_handle(cf_name)?;
+    self.db.flush_cf(&handle).map_err(StoreError::RocksDb)
+  }
+
+  /// Flushes the memtables of all opened Column Families to SST files on disk.
+  pub fn flush_all_cfs(&self) -> StoreResult<()> {
+    for cf_name in self.cf_names.keys() {
+      self.flush_cf(cf_name)?;
+    }
+    Ok(())
   }
 
   /// Returns the filesystem path of the database directory.
