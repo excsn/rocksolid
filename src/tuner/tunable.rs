@@ -13,7 +13,6 @@ use std::collections::HashSet;
 /// Performa conditional tuning on `rocksdb::Options`.
 #[derive(Debug)]
 pub struct Tunable<T> {
-  // T will be rocksdb::Options
   pub inner: T,
   locked: HashSet<&'static str>,
 }
@@ -215,7 +214,7 @@ impl Tunable<Options> {
     self
   }
 
-  // --- CF-Level Specific Manual Implementations (or those also used by CF-level Options) ---
+  // --- CF-Level Options ---
 
   /// (CF-level) Sets the block based table factory options.
   /// The `factory_opts` is typically a configured `BlockBasedOptions` instance.

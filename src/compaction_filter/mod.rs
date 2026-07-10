@@ -116,7 +116,6 @@ pub fn router_compaction_filter_fn(level: u32, key_bytes: &[u8], value_bytes: &[
         return handler_arc(level, key_bytes, value_bytes, &match_result.params);
       } else {
         // No route matched for this key.
-        // log::trace!("No compaction filter route for key: '{}'. Defaulting to Keep.", key_str);
         RocksDbDecision::Keep
       }
     }

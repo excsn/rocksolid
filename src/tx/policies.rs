@@ -32,7 +32,7 @@ impl RetryPolicy for FixedRetry {
       )));
     }
 
-    // THE FIX: For optimistic transactions, any RocksDB error on commit is a
+    // For optimistic transactions, any RocksDB error on commit is a
     // potential conflict. Business logic errors (StoreError::Other) would have
     // already failed the transaction without a retry attempt. So, we retry on
     // ANY StoreError::RocksDb.

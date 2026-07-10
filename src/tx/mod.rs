@@ -64,9 +64,6 @@ pub fn rollback_transaction(txn: Tx) -> StoreResult<()> {
 }
 
 // --- Static Helper Functions for operations ON a Tx object ---
-// Can add helpers like get_in_txn, merge_in_txn, remove_in_txn here
-// if they were present in the original `tx.rs` as standalone functions
-// (distinct from the static methods above that match the original impl signatures)
 
 /// Gets a value from within a pessimistic transaction (`&Tx`), seeing uncommitted changes.
 pub fn get_in_txn<Key, Val>(txn: &Tx, key: Key) -> StoreResult<Option<Val>>
@@ -82,7 +79,6 @@ where
   }
 }
 
-// Example: Add merge_in_txn if it was a standalone helper originally
 pub fn merge_in_txn<Key, PatchVal>(
   txn: &Tx,
   key: Key,
@@ -97,7 +93,6 @@ where
   txn.merge(sk, smo).map_err(StoreError::RocksDb)
 }
 
-// Example: Add remove_in_txn if it was a standalone helper originally
 pub fn remove_in_txn<Key>(txn: &Tx, key: Key) -> StoreResult<()>
 where
   Key: AsBytes + Hash + Eq + PartialEq + Debug,

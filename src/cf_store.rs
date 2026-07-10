@@ -324,17 +324,8 @@ impl RocksDbCFStore {
           .collect();
 
     if cf_descriptors.is_empty() && cfs_to_actually_open.is_empty() {
-      // Opening a DB with no CFs including default (e.g. DB::open_default).
-      // This path is less likely if RocksDbCFStore requires CFs.
-      // If only default CF is intended, cfs_to_actually_open should contain "default".
-      // Let's assume open_cf_descriptors is always used. If cfs_to_actually_open is empty,
-      // it might mean only default CF via DB::open() path, but this store is CF-aware.
-      // For now, require at least "default" in cfs_to_actually_open if any ops are expected.
-      // If cf_descriptors is empty, it means DB::open_cf_descriptors will be called with an empty list,
-      // which opens only the default CF with default options. raw_db_opts would be used.
-      // This logic needs to be robust: if cf_descriptors is empty, does it mean open default, or error?
-      // The rust-rocksdb `DB::open_cf_descriptors` with empty `cfds` opens default CF with default opts.
-      // Our `raw_db_opts` will be used for the DB itself.
+      // With an empty descriptor list, `DB::open_cf_descriptors` opens only the default CF
+      // with default options; `raw_db_opts` still applies to the DB itself.
       log::info!(
         "Opening DB with CF descriptors. DB options applied. CF descriptors count: {}",
         cf_descriptors.len()
@@ -403,7 +394,7 @@ impl RocksDbCFStore {
 
   /// Creates a `BatchWriter` for this store, allowing atomic operations across CFs.
   pub fn batch_writer(&self, cf_name: &str) -> BatchWriter<'_> {
-    BatchWriter::new(self, cf_name.to_string()) // new_cf will be a new constructor in BatchWriter
+    BatchWriter::new(self, cf_name.to_string())
   }
 
   /// Destroys the database files at the given path. Use with extreme caution.
@@ -567,9 +558,6 @@ impl CFOperations for RocksDbCFStore {
     }
   }
 
-  // multiget_raw_cf and multiget_with_expiry_cf would follow similar logic to multiget_cf,
-  // adjusting the final deserialization step. For brevity, I'll skip their full impl here but
-  // they'd use the same pattern of checking cf_name and calling appropriate db.multi_get* methods.
   fn multiget_raw<K>(&self, cf_name: &str, keys: &[K]) -> StoreResult<Vec<Option<Vec<u8>>>>
   where
     K: AsBytes + Hash + Eq + PartialEq + Debug,

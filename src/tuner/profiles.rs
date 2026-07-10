@@ -80,7 +80,7 @@ pub enum TuningProfile {
   TimeSeries {
     mem_budget_mb_per_cf_hint: usize,
     cf_use_fifo_compaction: bool,
-    cf_fifo_compaction_total_size_mb: Option<usize>, // Renamed for clarity
+    cf_fifo_compaction_total_size_mb: Option<usize>,
     enable_zstd_compression: bool,
     io_cap: Option<IoCapOpts>,
   },
@@ -206,16 +206,12 @@ impl PatternTuner for TuningProfile {
         let wbm_size_bytes =
           ((*total_mem_mb as f64 * *db_write_buffer_manager_fraction) as usize).saturating_mul(1024 * 1024);
         if wbm_size_bytes > 0 {
-          // The second arg to new_buffer_manager is an optional Arc<Cache> for block cache to be used by WBM for accounting.
-          // Can be None or a dummy cache if not deeply integrated.
           let wbm = WriteBufferManager::new_write_buffer_manager(wbm_size_bytes, false);
           db_opts.tune_set_write_buffer_manager(&wbm);
         }
 
         db_opts.tune_set_max_open_files(512);
         db_opts.tune_set_increase_parallelism((core_count / 2).max(1));
-        // MemorySaver might disable detailed stats if they have overhead
-        // db_opts.tune_set_statistics_enabled(false);
       }
       TuningProfile::RealTime {
         total_mem_mb,
@@ -264,7 +260,7 @@ impl PatternTuner for TuningProfile {
         let wb_size = (*mem_budget_mb_per_cf_hint).saturating_mul(1024 * 1024) / 2;
         cf_options.tune_set_write_buffer_size(wb_size.max(64 * 1024 * 1024));
         cf_options.tune_set_max_write_buffer_number(4);
-        cf_options.tune_set_compaction_style(DBCompactionStyle::Level); // Using CompactionStyle
+        cf_options.tune_set_compaction_style(DBCompactionStyle::Level);
         cf_options.tune_set_level0_file_num_compaction_trigger(4);
         cf_options.tune_set_level0_slowdown_writes_trigger(20);
         cf_options.tune_set_level0_stop_writes_trigger(36);
@@ -278,7 +274,7 @@ impl PatternTuner for TuningProfile {
 
         let mut bbto = BlockBasedOptions::default();
         if *use_bloom_filters {
-          bbto.set_bloom_filter(10.00, false); // This takes Arc<dyn FilterPolicy>
+          bbto.set_bloom_filter(10.00, false);
           bbto.set_whole_key_filtering(true);
         }
         bbto.set_cache_index_and_filter_blocks(true);
@@ -290,7 +286,7 @@ impl PatternTuner for TuningProfile {
         enable_light_compression,
         ..
       } => {
-        // Assuming WriteBufferManager is set at DB level, CF write_buffer_size is a cap.
+        // WriteBufferManager is set at DB level; CF write_buffer_size acts as a per-CF cap.
         cf_options.tune_set_write_buffer_size((4 * 1024 * 1024).max(1024 * 1024)); // e.g., 4MB, min 1MB
         cf_options.tune_set_max_write_buffer_number(2);
 
@@ -314,7 +310,7 @@ impl PatternTuner for TuningProfile {
       } => {
         cf_options.tune_set_write_buffer_size(64 * 1024 * 1024);
         cf_options.tune_set_max_write_buffer_number(3);
-        cf_options.tune_set_compaction_style(DBCompactionStyle::Level); // Using CompactionStyle
+        cf_options.tune_set_compaction_style(DBCompactionStyle::Level);
         cf_options.tune_set_level0_file_num_compaction_trigger(2);
         cf_options.tune_set_level0_slowdown_writes_trigger(8);
         cf_options.tune_set_level0_stop_writes_trigger(12);
@@ -356,11 +352,11 @@ impl PatternTuner for TuningProfile {
         }
 
         if *cf_use_fifo_compaction {
-          cf_options.tune_set_compaction_style(DBCompactionStyle::Fifo); // Using CompactionStyle
+          cf_options.tune_set_compaction_style(DBCompactionStyle::Fifo);
           if let Some(size_mb) = cf_fifo_compaction_total_size_mb {
-            let mut fifo_opts = FifoCompactOptions::default(); // Using FifoCompactOptions
+            let mut fifo_opts = FifoCompactOptions::default();
             fifo_opts.set_max_table_files_size((*size_mb as u64).saturating_mul(1024 * 1024));
-            cf_options.tune_set_compaction_options_fifo(&fifo_opts); // This is the method from tunable_methods
+            cf_options.tune_set_compaction_options_fifo(&fifo_opts);
           }
           cf_options.set_max_open_files(-1);
           log::info!("[Tuner] CF '{}': Configured for FIFO compaction.", cf_name);
@@ -387,15 +383,13 @@ impl PatternTuner for TuningProfile {
         }
 
         if *cf_use_universal_compaction {
-          cf_options.tune_set_compaction_style(DBCompactionStyle::Universal); // Using CompactionStyle
-          let mut univ_opts = UniversalCompactOptions::default(); // Using UniversalCompactOptions
+          cf_options.tune_set_compaction_style(DBCompactionStyle::Universal);
+          let mut univ_opts = UniversalCompactOptions::default();
           univ_opts.set_size_ratio(10);
           univ_opts.set_min_merge_width(2);
           univ_opts.set_max_merge_width(10);
-          // univ_opts.set_max_size_amplification_percent(200); // Example
-          // univ_opts.set_compression_size_percent(-1); // Don't compress small SSTs in universal
-          cf_options.tune_set_universal_compaction_options(&univ_opts); // This is the method from tunable_methods
-          cf_options.tune_set_optimize_universal_style_compaction(0); // Let user tune if needed
+          cf_options.tune_set_universal_compaction_options(&univ_opts);
+          cf_options.tune_set_optimize_universal_style_compaction(0);
         } else {
           cf_options.tune_set_compaction_style(DBCompactionStyle::Level);
         }

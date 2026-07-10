@@ -43,9 +43,6 @@ pub struct IterConfig<'cfg_lt, SerKey, OutK, OutV> {
   pub reverse: bool,
   pub control: Option<Box<dyn FnMut(&[u8], &[u8], usize) -> IterationControlDecision + 'cfg_lt>>,
   pub mode: IterationMode<'cfg_lt, OutK, OutV>,
-  // Using PhantomData in case 'cfg_lt is not directly used by struct fields but influences closure lifetimes.
-  // If IterationMode itself correctly captures 'cfg_lt through its Box<dyn FnMut...>, this might not be strictly necessary,
-  // but it's safer for explicit lifetime management related to the config.
   _phantom_cfg_lt: std::marker::PhantomData<&'cfg_lt ()>,
 }
 
@@ -120,12 +117,11 @@ impl<'cfg_lt, SerKey> IterConfig<'cfg_lt, SerKey, (), ()> {
 pub struct ControlledIter<'iter_lt, R, OutK, OutV>
 where
   R: Iterator<Item = Result<(Box<[u8]>, Box<[u8]>), rocksdb::Error>> + 'iter_lt,
-  OutK: DeserializeOwned + Debug + 'iter_lt, // Added 'iter_lt bound
-  OutV: DeserializeOwned + Debug + 'iter_lt, // Added 'iter_lt bound
+  OutK: DeserializeOwned + Debug + 'iter_lt,
+  OutV: DeserializeOwned + Debug + 'iter_lt,
 {
   pub(crate) raw: R,
   pub(crate) control: Option<Box<dyn FnMut(&[u8], &[u8], usize) -> IterationControlDecision + 'iter_lt>>,
-  // Deserializer now produces Result<(OutK, OutV), StoreError>
   pub(crate) deserializer: Box<dyn FnMut(&[u8], &[u8]) -> Result<(OutK, OutV), StoreError> + 'iter_lt>,
   pub(crate) items_kept_count: usize,
   pub(crate) _phantom_out: std::marker::PhantomData<(OutK, OutV)>, // To use OutK, OutV
@@ -137,7 +133,6 @@ where
   OutK: DeserializeOwned + Debug + 'iter_lt,
   OutV: DeserializeOwned + Debug + 'iter_lt,
 {
-  // Item type is now generic
   type Item = Result<(OutK, OutV), StoreError>;
 
   fn next(&mut self) -> Option<Self::Item> {

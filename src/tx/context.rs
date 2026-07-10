@@ -87,12 +87,8 @@ impl<'store> TransactionContext<'store> {
     Key: AsBytes + Hash + Eq + PartialEq + Debug,
   {
     self.check_completed()?;
-    // RocksDbCFTxnStore would need a put_raw_in_txn_cf method
-    // For now, assuming it exists or put_in_txn_cf handles raw via a generic type.
-    // Let's assume put_in_txn_cf serializes, so we'd need a specific raw method on store.
-    // To implement directly here for now:
     let ser_key = serialization::serialize_key(key)?;
-    self.txn.put(ser_key, raw_val).map_err(StoreError::RocksDb)?; // Directly on default CF
+    self.txn.put(ser_key, raw_val).map_err(StoreError::RocksDb)?;
     Ok(self)
   }
 
@@ -103,8 +99,6 @@ impl<'store> TransactionContext<'store> {
     Val: Serialize + DeserializeOwned + Debug,
   {
     self.check_completed()?;
-    // RocksDbCFTxnStore would need a put_with_expiry_in_txn_cf method
-    // For now, direct implementation:
     let ser_key = serialization::serialize_key(key)?;
     let vwe = ValueWithExpiry::from_value(expire_time, val)?;
     self
@@ -121,8 +115,6 @@ impl<'store> TransactionContext<'store> {
     PatchVal: Serialize + Debug,
   {
     self.check_completed()?;
-    // RocksDbCFTxnStore would need merge_in_txn_cf
-    // For now, direct:
     let ser_key = serialization::serialize_key(key)?;
     let ser_merge_op = serialization::serialize_value(merge_value)?;
     self.txn.merge(ser_key, ser_merge_op).map_err(StoreError::RocksDb)?;
@@ -146,8 +138,6 @@ impl<'store> TransactionContext<'store> {
     Key: AsBytes + Hash + Eq + PartialEq + Debug,
   {
     self.check_completed()?;
-    // RocksDbCFTxnStore would need delete_in_txn_cf
-    // For now, direct:
     let ser_key = serialization::serialize_key(key)?;
     self.txn.delete(ser_key).map_err(StoreError::RocksDb)?;
     Ok(self)
@@ -173,8 +163,6 @@ impl<'store> TransactionContext<'store> {
     Key: AsBytes + Hash + Eq + PartialEq + Debug,
   {
     self.check_completed()?;
-    // RocksDbCFTxnStore would need get_raw_in_txn_cf
-    // For now, direct:
     let ser_key = serialization::serialize_key(key)?;
     match self.txn.get_pinned(ser_key)? {
       Some(pinned_val) => Ok(Some(pinned_val.to_vec())),
@@ -189,8 +177,6 @@ impl<'store> TransactionContext<'store> {
     Val: Serialize + DeserializeOwned + Debug,
   {
     self.check_completed()?;
-    // RocksDbCFTxnStore would need get_with_expiry_in_txn_cf
-    // For now, get raw and deserialize:
     let opt_raw = self.get_raw(key)?; // Uses default CF
     opt_raw.map_or(Ok(None), |bytes| ValueWithExpiry::from_slice(&bytes).map(Some))
   }
@@ -201,8 +187,6 @@ impl<'store> TransactionContext<'store> {
     Key: AsBytes + Hash + Eq + PartialEq + Debug,
   {
     self.check_completed()?;
-    // RocksDbCFTxnStore would need exists_in_txn_cf
-    // For now, direct:
     let ser_key = serialization::serialize_key(key)?;
     match self.txn.get_pinned(ser_key)? {
       Some(_) => Ok(true),
@@ -210,7 +194,7 @@ impl<'store> TransactionContext<'store> {
     }
   }
 
-  // --- NEW: Write Methods (CF-Aware) ---
+  // --- Write Methods (CF-Aware) ---
 
   /// Stages a 'put' operation on a named Column Family within the transaction.
   pub fn put_cf<Key, Val>(&mut self, cf_name: &str, key: Key, val: &Val) -> StoreResult<&mut Self>
@@ -288,7 +272,7 @@ impl<'store> TransactionContext<'store> {
     Ok(self)
   }
 
-  // --- NEW: Read Methods (CF-Aware) ---
+  // --- Read Methods (CF-Aware) ---
 
   /// Gets a deserialized value from a named Column Family within the transaction.
   pub fn get_cf<Key, Val>(&self, cf_name: &str, key: Key) -> StoreResult<Option<Val>>
@@ -388,7 +372,6 @@ impl<'store> TransactionContext<'store> {
     OutK: DeserializeOwned + Debug + 'txn_lt,
     OutV: DeserializeOwned + Debug + 'txn_lt,
   {
-    // --- REPLACE THE ENTIRE METHOD BODY WITH THIS ---
     self.check_completed()?;
     let cf_name_for_general = config.cf_name.clone();
     let cf_name_for_prefix = config.cf_name.clone();
@@ -505,7 +488,7 @@ impl<'store> Drop for TransactionContext<'store> {
     if !self.completed {
       log::warn!(
         "TransactionContext for DB at '{}' dropped without explicit commit/rollback. Rolling back.",
-        self.store.path() // Assumes RocksDbCFTxnStore has a path() method
+        self.store.path()
       );
       let txn_md = unsafe { ptr::read(&self.txn) };
       let txn: Transaction<'_, _> = ManuallyDrop::into_inner(txn_md);

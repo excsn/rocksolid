@@ -21,10 +21,10 @@ use std::mem::ManuallyDrop;
 ///
 /// The batch is executed against the database when `.commit()` is called.
 /// If the `BatchWriter` is dropped before `.commit()` or `.discard()` is called,
-/// a warning will be logged, and the operations will NOT be applied (unless `commit_on_drop` is a feature, which it's not here).
+/// a warning will be logged, and the operations will NOT be applied.
 pub struct BatchWriter<'a> {
   store: &'a RocksDbCFStore,
-  batch: ManuallyDrop<WriteBatch>, // Use ManuallyDrop
+  batch: ManuallyDrop<WriteBatch>,
   cf_name: String,
   committed_or_discarded: bool,
 }
@@ -33,7 +33,7 @@ impl<'a> BatchWriter<'a> {
   pub(crate) fn new(store: &'a RocksDbCFStore, cf_name: String) -> Self {
     BatchWriter {
       store,
-      batch: ManuallyDrop::new(WriteBatch::default()), // Wrap in ManuallyDrop
+      batch: ManuallyDrop::new(WriteBatch::default()),
       cf_name,
       committed_or_discarded: false,
     }
@@ -49,10 +49,6 @@ impl<'a> BatchWriter<'a> {
     }
   }
 
-  // --- Operational Methods (set, set_raw, set_with_expiry, merge, merge_raw, delete, delete_range) ---
-  // These now operate on `&mut *self.batch` or `self.batch.deref_mut()` if that's cleaner
-  // For brevity, I'll show `set` and `delete`. Others follow the same pattern.
-
   pub fn set<Key, Val>(&mut self, key: Key, val: &Val) -> StoreResult<&mut Self>
   where
     Key: AsBytes + Hash + Eq + PartialEq + Debug,
@@ -61,7 +57,6 @@ impl<'a> BatchWriter<'a> {
     self.check_not_committed()?;
     let sk = serialization::serialize_key(key)?;
     let sv = serialization::serialize_value(val)?;
-    // self.batch is ManuallyDrop<WriteBatch>, so use *self.batch to get WriteBatch
     let current_batch = &mut *self.batch;
 
     if self.cf_name == rocksdb::DEFAULT_COLUMN_FAMILY_NAME {
@@ -182,7 +177,6 @@ impl<'a> BatchWriter<'a> {
   }
 
   /// Provides mutable access to the underlying `rocksdb::WriteBatch`.
-  /// See documentation for `BatchWriter::raw_batch_mut` in previous version for usage caveats.
   pub fn raw_batch_mut(&mut self) -> StoreResult<&mut WriteBatch> {
     self.check_not_committed()?;
     Ok(&mut *self.batch)
@@ -222,18 +216,8 @@ impl<'a> Drop for BatchWriter<'a> {
                 self.store.path(),
                 self.cf_name
             );
-      // The batch inside ManuallyDrop will be dropped automatically if not taken,
-      // but we don't want to perform any operations with it (like a rollback).
-      // The WriteBatch itself doesn't have a rollback; it's just a collection of operations.
-      // If `ManuallyDrop::take` was not called by `commit` or `discard`,
-      // we need to ensure the inner WriteBatch is dropped to free its resources.
-      // This happens automatically when `self.batch` (the ManuallyDrop wrapper) is dropped,
-      // as ManuallyDrop<T> will drop T if T is not Copy and take was not called.
-      // So, no explicit unsafe ptr::read + drop here unless we wanted to do something
-      // specific with the batch before it's naturally dropped by ManuallyDrop's own Drop.
+      // If not committed/discarded, the inner WriteBatch is dropped normally here.
+      // WriteBatch has no rollback, so there is nothing else to do.
     }
-    // If committed_or_discarded is true, `ManuallyDrop::take` was called,
-    // and the WriteBatch's lifetime is handled there.
-    // If false, the `ManuallyDrop<WriteBatch>` will drop the inner `WriteBatch` when `BatchWriter` is dropped.
   }
 }

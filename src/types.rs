@@ -137,7 +137,7 @@ where
 pub enum IterationControlDecision {
   Stop,
   Skip,
-  Keep, // Renamed from Add for clarity
+  Keep,
 }
 
 // --- Merge Operation Types ---

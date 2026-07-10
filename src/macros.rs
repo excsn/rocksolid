@@ -21,8 +21,6 @@ macro_rules! generate_dao_put {
 #[macro_export]
 macro_rules! generate_dao_put_in_txn {
   ($transaction:expr, $key:expr, $record:expr) => {{
-    // Assumes a helper like: pub fn put_in_txn(txn: &Tx, key: K, value: &V) -> StoreResult<()>
-    // in $crate::tx module (e.g., tx/mod.rs)
     $crate::tx::put_in_txn($transaction, &$key, $record)
   }};
 }
@@ -82,8 +80,6 @@ macro_rules! generate_dao_put_with_expiry {
 #[macro_export]
 macro_rules! generate_dao_put_with_expiry_in_txn {
   ($transaction:expr, $key:expr, $record:expr, $expire_time:expr) => {{
-    // Assumes a helper like: pub fn put_with_expiry_in_txn(txn: &Tx, key: K, value: &V, expire_time: u64) -> StoreResult<()>
-    // in $crate::tx module (e.g., tx/mod.rs)
     $crate::tx::put_with_expiry_in_txn($transaction, &$key, $record, $expire_time)
   }};
 }
@@ -119,8 +115,6 @@ macro_rules! generate_dao_merge {
 #[macro_export]
 macro_rules! generate_dao_merge_in_txn {
   ($transaction:expr, $key:expr, $merge_value:expr) => {{
-    // Calls the existing helper: pub fn merge_in_txn(txn: &Tx, key: K, merge_value: &MergeValue<PatchVal>) -> StoreResult<()>
-    // from $crate::tx module (e.g., tx/mod.rs)
     $crate::tx::merge_in_txn($transaction, &$key, &$merge_value)
   }};
 }
@@ -139,8 +133,6 @@ macro_rules! generate_dao_remove {
 #[macro_export]
 macro_rules! generate_dao_remove_in_txn {
   ($transaction:expr, $key:expr) => {{
-    // Calls the existing helper: pub fn remove_in_txn(txn: &Tx, key: K) -> StoreResult<()>
-    // from $crate::tx module (e.g., tx/mod.rs)
     $crate::tx::remove_in_txn($transaction, &$key)
   }};
 }

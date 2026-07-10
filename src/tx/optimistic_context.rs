@@ -382,7 +382,6 @@ impl<'store> OptimisticTransactionContext<'store> {
     OutK: DeserializeOwned + Debug + 'txn_lt,
     OutV: DeserializeOwned + Debug + 'txn_lt,
   {
-    // --- REPLACE THE ENTIRE METHOD BODY WITH THIS ---
     self.check_completed()?;
     let cf_name_for_general = config.cf_name.clone();
     let cf_name_for_prefix = config.cf_name.clone();

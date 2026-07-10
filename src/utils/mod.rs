@@ -81,12 +81,6 @@ pub fn migrate_db(
     let mut migrated_records_count_cf = 0;
 
     // Iterate over the source CF.
-    // We need a way to iterate raw key/value pairs from RocksDbCFStore.
-    // Let's define a helper within RocksDbCFStore for this purpose or add to CfOperations.
-    // For now, assuming a method like `iterate_cf_raw_tuples` exists on `src_store`.
-
-    // Re-defining the iterator logic here for self-containment for now.
-    // Ideally, RocksDbCFStore would provide a robust iterator.
     let db_raw = src_store.db_raw();
     let raw_kvs_iterator = {
       let read_opts = ReadOptions::default();

@@ -95,7 +95,7 @@ impl std::fmt::Debug for MergeOperatorConfig {
     }
 }
 
-// --- New Compaction Filter Router Types ---
+// --- Compaction Filter Router Types ---
 
 /// Type alias for the main router function pointer.
 /// This is the function (`router_compaction_filter_fn`) that will be directly
@@ -212,24 +212,17 @@ impl RockSolidComparatorOpt {
           cf_name
         );
       }
-      // No other variants if all are feature gated and covered above.
-      // If RockSolidComparatorOpt could be empty due to no features,
-      // and this method was somehow called, it would be a compile error unless
-      // the method itself was also feature-gated to only exist if the enum is non-empty.
-      // However, if the enum is non-empty, all variants must be handled or compiler warns.
     }
   }
 }
 
-// --- SECTION 2: New CF-Aware Configuration Structures ---
+// --- SECTION 2: CF-Aware Configuration Structures ---
 
-/// Configuration for a single merge operator (New Struct, for new configs).
-/// Renamed to avoid direct clash if signatures differ slightly, or can be made identical.
-/// For maximum clarity, let's use a distinct name for the new one.
+/// Configuration for a single merge operator.
 #[derive(Clone)]
-pub struct RockSolidMergeOperatorCfConfig { // Renamed to avoid ambiguity with original
+pub struct RockSolidMergeOperatorCfConfig {
   pub name: String,
-  pub full_merge_fn: Option<MergeFn>, // Can reuse MergeFn type
+  pub full_merge_fn: Option<MergeFn>,
   pub partial_merge_fn: Option<MergeFn>,
 }
 
