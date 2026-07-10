@@ -6,7 +6,7 @@ pub enum StoreError {
   RocksDb(#[from] rocksdb::Error),
 
   #[error("Serialization failed: {0}")]
-  Serialization(String), // Keep String for flexibility with different libs
+  Serialization(String),
 
   #[error("Deserialization failed: {0}")]
   Deserialization(String),
@@ -27,12 +27,12 @@ pub enum StoreError {
   Io(#[from] std::io::Error),
 
   #[error("Resource not found for key: {key:?}")]
-  NotFound { key: Option<Vec<u8>> }, // Include key context if possible
+  NotFound { key: Option<Vec<u8>> },
 
   #[error("Merge operation failed: {0}")]
   MergeError(String),
 
-  #[error("Column Family '{0}' not found or not opened")] // Updated message for clarity
+  #[error("Column Family '{0}' not found or not opened")]
   UnknownCf(String),
 
   #[error("Operation failed: {0}")]
@@ -42,11 +42,7 @@ pub enum StoreError {
 impl Clone for StoreError {
   fn clone(&self) -> Self {
     match self {
-      // For variants that contain non-cloneable types, we convert them to a String
-      // representation inside the `Other` variant. This preserves the error message.
       Self::Io(e) => Self::Other(format!("(Cloned) IO error: {}", e)),
-      
-      // For variants that are already cloneable, we clone them directly.
       Self::RocksDb(e) => Self::RocksDb(e.clone()),
       Self::Serialization(s) => Self::Serialization(s.clone()),
       Self::Deserialization(s) => Self::Deserialization(s.clone()),
@@ -62,7 +58,6 @@ impl Clone for StoreError {
   }
 }
 
-// Helper type alias
 pub type StoreResult<T> = Result<T, StoreError>;
 
 // --- 1. Define the Extension Trait ---
@@ -97,15 +92,12 @@ impl<T> StoreResultExt<T> for StoreResult<T> {
   {
     match self {
       Ok(result_value) => {
-        // ok_fn already returns Option<RVal>, so just wrap it in Ok
         Ok(ok_fn(result_value))
       }
       Err(StoreError::NotFound { .. }) => {
-        // If the original error was NotFound, map to Ok(None)
         Ok(None)
       }
       Err(other_err) => {
-        // Propagate any other error
         Err(other_err)
       }
     }
@@ -118,15 +110,12 @@ impl<T> StoreResultExt<T> for StoreResult<T> {
   {
     match self {
       Ok(result_value) => {
-        // ok_fn returns Vec<RVal>, wrap it in Ok
         Ok(ok_fn(result_value))
       }
       Err(StoreError::NotFound { .. }) => {
-        // If the original error was NotFound, map to Ok(empty_vec)
         Ok(Vec::new())
       }
       Err(other_err) => {
-        // Propagate any other error
         Err(other_err)
       }
     }
