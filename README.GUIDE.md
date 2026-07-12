@@ -435,7 +435,7 @@ let cf_store_config = RocksDbCFStoreConfig {
         *   `compaction_filter_router: Option<RockSolidCompactionFilterRouterConfig>`
 *   `db_tuning_profile: Option<TuningProfile>`: DB-wide tuning profile.
 *   `parallelism: Option<i32>`, `recovery_mode: Option<RecoveryMode>`, `enable_statistics: Option<bool>`: DB-wide hard settings that override profiles.
-*   `custom_options_db_and_cf: Option<Arc<dyn Fn(&mut Tunable<RocksDbOptions>, &mut HashMap<String, Tunable<RocksDbOptions>>) + Send + Sync + 'static>>`: Advanced custom callback to modify DB and CF options after profiles are applied but before finalization.
+*   `custom_options_db_and_cf: Option<Arc<dyn Fn(&mut Tunable<RocksDbOptions>, &mut HashMap<String, Tunable<RocksDbOptions>>) + Send + Sync + 'static>>`: Advanced custom callback to modify DB and CF options after profiles are applied but before finalization. The first argument is the **DB-wide** options; the map already contains one profile-tuned `Tunable<RocksDbOptions>` per CF being opened — mutate entries via `get_mut(cf_name)` (options without a `Tunable` setter go through the `.inner` escape hatch). Don't insert fresh entries; that would discard the profile-applied options for that CF.
 
 ### Non-Transactional Default-CF (`RocksDbStoreConfig`)
 
@@ -704,6 +704,12 @@ use rocksolid::types::IterationControlDecision;
     *   `RawItems(Box<dyn Iterator<Item = StoreResult<(Vec<u8>, Vec<u8>)>> + 'iter_lt>)`
     *   `EffectCompleted` (for `ControlOnly` mode)
 *   Strict prefix matching is enforced automatically if `IterConfig.prefix` is `Some`.
+*   **Combining `prefix` and `start`:** valid and efficient. With only `prefix`, the optimized
+    RocksDB prefix iterator is used. When `start` is also set, iteration seeks to `start`
+    instead, and the prefix is enforced by an implicit control that `Stop`s at the first
+    non-matching key (composed before any user `control`). Use this for "scan a prefix
+    beginning at a bound" (e.g. time-ordered keys with a lower time bound); `start` must lie
+    within the prefix range or nothing is yielded.
 
 ### Find Operations
 

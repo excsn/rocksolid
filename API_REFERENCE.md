@@ -198,6 +198,12 @@ This document provides a detailed API reference for the `rocksolid` library.
 *   `pub recovery_mode: Option<rocksolid::config::RecoveryMode>`
 *   `pub enable_statistics: Option<bool>`
 *   `pub custom_options_db_and_cf: Option<std::sync::Arc<dyn Fn(&mut rocksolid::tuner::Tunable<rocksdb::Options>, &mut std::collections::HashMap<String, rocksolid::tuner::Tunable<rocksdb::Options>>) + Send + Sync + 'static>>`
+    *   Invoked once, immediately before open, AFTER hard settings and tuning profiles are
+        applied. First arg is the **DB-wide** `Tunable<Options>`; the map (second arg) is
+        already populated with one profile-tuned `Tunable<Options>` per CF to open. Mutate
+        entries via `get_mut(cf_name)` (use the `.inner` escape hatch for options without a
+        `Tunable` setter, e.g. `set_periodic_compaction_seconds`). Do NOT insert fresh
+        entries — that replaces the profile-applied options for that CF.
 
 **Struct `rocksolid::config::BaseCfConfig`**
 *   `pub tuning_profile: Option<rocksolid::tuner::TuningProfile>`
@@ -348,6 +354,14 @@ This document provides a detailed API reference for the `rocksolid` library.
     *   `pub fn new_deserializing(cf_name: String, prefix: Option<SerKey>, start: Option<SerKey>, reverse: bool, control: Option<Box<dyn FnMut(...)>>, deserializer: Box<dyn FnMut(&[u8], &[u8]) -> rocksolid::error::StoreResult<(OutK, OutV)> + 'cfg_lt>) -> Self`
     *   `pub fn new_raw(cf_name: String, prefix: Option<SerKey>, start: Option<SerKey>, reverse: bool, control: Option<Box<dyn FnMut(...)>>) -> Self` (where `OutK=Vec<u8>`, `OutV=Vec<u8>`)
     *   `pub fn new_control_only(cf_name: String, prefix: Option<SerKey>, start: Option<SerKey>, reverse: bool, control: Box<dyn FnMut(...)>) -> Self` (where `OutK=()`, `OutV=()`)
+*   **Semantics — `prefix` and `start`:**
+    *   Only `prefix` set: uses the optimized RocksDB prefix iterator.
+    *   `start` set (with or without `prefix`): iteration seeks to `start` (`IteratorMode::From`).
+    *   Both set: valid and efficient — starts at `start`, and the prefix is enforced by an
+        implicit control that returns `Stop` at the first key not matching the prefix. This
+        implicit control is composed BEFORE any user `control`. `start` must lie within the
+        prefix range or nothing is yielded. Use this for "scan a prefix beginning at a bound"
+        (e.g. time-ordered keys with a lower time bound).
 
 **Enum `rocksolid::iter::IterationMode<'cfg_lt, OutK, OutV>`**
 *   `Deserialize(Box<dyn FnMut(&[u8], &[u8]) -> rocksolid::error::StoreResult<(OutK, OutV)> + 'cfg_lt>)`
