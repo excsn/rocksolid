@@ -238,7 +238,7 @@ macro_rules! implement_cf_operations_for_transactional_store {
 
         let general_iterator_factory: GeneralFactory<'store_lt> = Box::new(move |mode| {
           let read_opts = ReadOptions::default();
-          let iter: Box<dyn Iterator<Item = Result<(Box<[u8]>, Box<[u8]>), rocksdb::Error>> + 'store_lt> =
+          let iter: Box<dyn crate::iter::seekable::SeekableRows + 'store_lt> =
             if cf_name_for_general == rocksdb::DEFAULT_COLUMN_FAMILY_NAME {
               Box::new(self.db.iterator_opt(mode, read_opts))
             } else {
@@ -249,7 +249,7 @@ macro_rules! implement_cf_operations_for_transactional_store {
         });
 
         let prefix_iterator_factory: PrefixFactory<'store_lt> = Box::new(move |prefix_bytes: &[u8]| {
-          let iter: Box<dyn Iterator<Item = Result<(Box<[u8]>, Box<[u8]>), rocksdb::Error>> + 'store_lt> =
+          let iter: Box<dyn crate::iter::seekable::SeekableRows + 'store_lt> =
             if cf_name_for_prefix == rocksdb::DEFAULT_COLUMN_FAMILY_NAME {
               Box::new(self.db.prefix_iterator(prefix_bytes))
             } else {

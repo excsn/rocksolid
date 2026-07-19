@@ -222,6 +222,12 @@ impl RocksDbStore {
     self.cf_store.batch_writer(rocksdb::DEFAULT_COLUMN_FAMILY_NAME)
   }
 
+  /// Creates a [`MultiCfBatchWriter`](crate::batch::MultiCfBatchWriter) that can write
+  /// atomically across multiple Column Families in one batch.
+  pub fn batch_writer_multi_cf(&self) -> crate::batch::MultiCfBatchWriter<'_> {
+    self.cf_store.batch_writer_multi_cf()
+  }
+
   /// Creates a new, empty `rocksdb::WriteBatch`.
   ///
   /// Operations added to this batch (e.g., `batch.put()`, `batch.delete()`)

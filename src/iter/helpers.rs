@@ -2,23 +2,17 @@
 
 use crate::bytes::AsBytes;
 use crate::error::StoreError;
-use crate::iter::{ControlledIter, IterConfig, IterationMode, IterationResult};
+use crate::iter::seekable::SeekableRows;
+use crate::iter::{seek_advances, ControlledIter, IterConfig, IterationMode, IterationResult};
 use crate::serialization;
 use crate::types::IterationControlDecision;
 use serde::de::DeserializeOwned;
 use std::fmt::Debug;
 use std::hash::Hash;
 
-pub type GeneralFactory<'a> = Box<
-  dyn FnOnce(
-      rocksdb::IteratorMode,
-    ) -> Result<Box<dyn Iterator<Item = Result<(Box<[u8]>, Box<[u8]>), rocksdb::Error>> + 'a>, StoreError>
-    + 'a,
->;
-pub type PrefixFactory<'a> = Box<
-  dyn FnOnce(&[u8]) -> Result<Box<dyn Iterator<Item = Result<(Box<[u8]>, Box<[u8]>), rocksdb::Error>> + 'a>, StoreError>
-    + 'a,
->;
+pub type GeneralFactory<'a> =
+  Box<dyn FnOnce(rocksdb::IteratorMode) -> Result<Box<dyn SeekableRows + 'a>, StoreError> + 'a>;
+pub type PrefixFactory<'a> = Box<dyn FnOnce(&[u8]) -> Result<Box<dyn SeekableRows + 'a>, StoreError> + 'a>;
 
 /// A builder struct that encapsulates the complex logic for creating and
 /// executing a database iteration.
@@ -37,16 +31,8 @@ where
   SerKey: AsBytes + Hash + Eq + PartialEq + Debug,
   OutK: DeserializeOwned + Debug + 'iter_lt,
   OutV: DeserializeOwned + Debug + 'iter_lt,
-  GenIterFn:
-    FnOnce(
-      rocksdb::IteratorMode,
-    )
-      -> Result<Box<dyn Iterator<Item = Result<(Box<[u8]>, Box<[u8]>), rocksdb::Error>> + 'iter_lt>, StoreError>,
-  PrefixIterFn:
-    FnOnce(
-      &[u8],
-    )
-      -> Result<Box<dyn Iterator<Item = Result<(Box<[u8]>, Box<[u8]>), rocksdb::Error>> + 'iter_lt>, StoreError>,
+  GenIterFn: FnOnce(rocksdb::IteratorMode) -> Result<Box<dyn SeekableRows + 'iter_lt>, StoreError>,
+  PrefixIterFn: FnOnce(&[u8]) -> Result<Box<dyn SeekableRows + 'iter_lt>, StoreError>,
 {
   /// Creates a new iteration helper.
   pub(crate) fn new(
@@ -77,8 +63,9 @@ where
       .transpose()?;
 
     let use_optimized_prefix_iterator = ser_prefix_bytes.is_some() && ser_start_bytes.is_none();
+    let reverse = self.config.reverse;
 
-    let base_rocksdb_iter: Box<dyn Iterator<Item = Result<(Box<[u8]>, Box<[u8]>), rocksdb::Error>> + 'iter_lt> =
+    let base_rocksdb_iter: Box<dyn SeekableRows + 'iter_lt> =
       if use_optimized_prefix_iterator {
         // Use the factory closure provided by the caller for prefix iteration
         let prefix_bytes = ser_prefix_bytes.as_ref().unwrap(); // Safe due to check
@@ -136,6 +123,7 @@ where
       IterationMode::Deserialize(deserializer_fn) => {
         let iter = ControlledIter {
           raw: base_rocksdb_iter,
+          reverse,
           control: effective_control,
           deserializer: deserializer_fn,
           items_kept_count: 0,
@@ -146,16 +134,17 @@ where
       IterationMode::Raw => {
         struct IterRawInternalLocal<'iter_lt_local, R>
         where
-          R: Iterator<Item = Result<(Box<[u8]>, Box<[u8]>), rocksdb::Error>> + 'iter_lt_local,
+          R: SeekableRows + 'iter_lt_local,
         {
           raw_iter: R,
+          reverse: bool,
           control: Option<Box<dyn FnMut(&[u8], &[u8], usize) -> IterationControlDecision + 'iter_lt_local>>,
           items_kept_count: usize,
         }
 
         impl<'iter_lt_local, R> Iterator for IterRawInternalLocal<'iter_lt_local, R>
         where
-          R: Iterator<Item = Result<(Box<[u8]>, Box<[u8]>), rocksdb::Error>> + 'iter_lt_local,
+          R: SeekableRows + 'iter_lt_local,
         {
           type Item = Result<(Vec<u8>, Vec<u8>), StoreError>;
           fn next(&mut self) -> Option<Self::Item> {
@@ -172,6 +161,13 @@ where
                     continue;
                   }
                   IterationControlDecision::Keep => {}
+                  IterationControlDecision::SeekTo(target) => {
+                    if !seek_advances(&target, &key_bytes_box, self.reverse) {
+                      return None; // non-advancing seek → Stop
+                    }
+                    self.raw_iter.seek_to(&target, self.reverse);
+                    continue;
+                  }
                 }
               }
               self.items_kept_count += 1;
@@ -181,6 +177,7 @@ where
         }
         let iter_raw_instance = IterRawInternalLocal {
           raw_iter: base_rocksdb_iter,
+          reverse,
           control: effective_control,
           items_kept_count: 0,
         };
@@ -189,7 +186,8 @@ where
       IterationMode::ControlOnly => {
         let mut items_kept_count = 0;
         if let Some(mut control_fn) = effective_control {
-          for res_item in base_rocksdb_iter {
+          let mut raw_iter = base_rocksdb_iter;
+          while let Some(res_item) = raw_iter.next() {
             let (key_bytes, val_bytes) = res_item.map_err(StoreError::RocksDb)?;
             match control_fn(&key_bytes, &val_bytes, items_kept_count) {
               IterationControlDecision::Stop => break,
@@ -197,6 +195,13 @@ where
                 continue;
               }
               IterationControlDecision::Keep => {}
+              IterationControlDecision::SeekTo(target) => {
+                if !seek_advances(&target, &key_bytes, reverse) {
+                  break; // non-advancing seek → Stop
+                }
+                raw_iter.seek_to(&target, reverse);
+                continue;
+              }
             }
             items_kept_count += 1;
           }

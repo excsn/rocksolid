@@ -138,6 +138,16 @@ pub enum IterationControlDecision {
   Stop,
   Skip,
   Keep,
+  /// Jump the iteration cursor forward to the first key at or beyond `target`
+  /// (in sort order for the iteration's direction: `>= target` when iterating
+  /// forward, `<= target` when reversed).
+  ///
+  /// `SeekTo` is **forward-only**: the target must sort strictly ahead of the
+  /// current key. A target that does not advance the cursor is treated as
+  /// [`IterationControlDecision::Stop`], so iteration always terminates.
+  /// A seek past an active prefix bound simply terminates the scan (the
+  /// implicit prefix-`Stop` control fires on the first non-matching key).
+  SeekTo(Vec<u8>),
 }
 
 // --- Merge Operation Types ---

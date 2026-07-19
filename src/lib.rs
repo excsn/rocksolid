@@ -20,7 +20,7 @@ pub mod tuner;
 pub mod utils;
 
 
-pub use batch::BatchWriter;
+pub use batch::{BatchWriter, MultiCfBatchWriter};
 pub use cf_store::{RocksDbCFStore, CFOperations};
 pub use config::{
     RocksDbStoreConfig, RocksDbCFStoreConfig, BaseCfConfig, MergeOperatorConfig, MergeFn, RecoveryMode, RockSolidCompactionFilterRouterConfig,

@@ -692,7 +692,11 @@ use rocksolid::types::IterationControlDecision;
     *   `pub prefix: Option<SerKey>`: Key prefix for scanning (type `SerKey` is user's key type).
     *   `pub start: Option<SerKey>`: Start key for range scanning (type `SerKey`).
     *   `pub reverse: bool`: Iteration direction.
-    *   `pub control: Option<Box<dyn FnMut(&[u8], &[u8], usize) -> IterationControlDecision + 'cfg_lt>>`: Custom control logic.
+    *   `pub control: Option<Box<dyn FnMut(&[u8], &[u8], usize) -> IterationControlDecision + 'cfg_lt>>`: Custom control logic. The closure receives `(key_bytes, value_bytes, items_kept_so_far)` and returns one of:
+        *   `Keep` — yield this item (and, in `ControlOnly` mode, count it).
+        *   `Skip` — drop this item and continue to the next key.
+        *   `Stop` — end iteration immediately.
+        *   `SeekTo(Vec<u8>)` — **jump the cursor forward** to the first key `>= target` (forward) / `<= target` (reverse), skipping everything in between in one hop instead of walking key-by-key. Ideal for skipping past an entire descendant sub-range. It is **forward-only**: a target that does not advance the cursor is treated as `Stop`, so iteration always terminates. A seek past an active `prefix` simply ends the scan (the implicit prefix-`Stop` fires on the first non-matching key).
     *   `pub mode: IterationMode<'cfg_lt, OutK, OutV>`: Defines how items are processed.
     *   Constructors: `IterConfig::new_deserializing(...)`, `IterConfig::new_raw(...)`, `IterConfig::new_control_only(...)`.
 *   **`IterationMode` Enum**:
@@ -742,13 +746,24 @@ When using `iterate` with a type implementing `DefaultCFOperations`, ensure `Ite
     *   `delete_range<K>(&mut self, start_key: K, end_key: K) -> StoreResult<&mut Self>`
     *   `merge<K, PatchVal>(&mut self, key: K, merge_value: &MergeValue<PatchVal>) -> StoreResult<&mut Self>`
     *   `merge_raw<K>(&mut self, key: K, raw_merge_operand: &[u8]) -> StoreResult<&mut Self>`
-*   **Multi-CF Atomic Batches**:
-    *   Use `raw_batch_mut() -> StoreResult<&mut rocksdb::WriteBatch>` to get the underlying `WriteBatch`.
-    *   Manually add CF-specific operations using CF handles obtained from the store (e.g., `store.get_cf_handle(cf_name)?`). This provides an escape hatch for atomic writes across multiple CFs if true transactions are not used or desired.
 *   **Finalization**:
     *   `commit(self) -> StoreResult<()>`: Applies the batch. Consumes the writer.
     *   `discard(self)`: Discards the batch. Consumes the writer.
     *   RAII: If dropped without `commit` or `discard`, a warning is logged, and operations are *not* applied.
+
+### Multi-CF Atomic Batches (`MultiCfBatchWriter`)
+
+`MultiCfBatchWriter` commits typed writes spanning **any number of Column Families** in a single atomic `WriteBatch`. Prefer this over dropping to raw handles when you need cross-CF atomicity without a full transaction.
+
+*   Obtain via `store.batch_writer_multi_cf()` (on `RocksDbCFStore` or `RocksDbStore`).
+*   Each method takes the target `cf_name` as its first argument (passing `rocksdb::DEFAULT_COLUMN_FAMILY_NAME` targets the default CF):
+    *   `set_in<K, V>(cf_name, key, &value)`, `set_raw_in<K>(cf_name, key, raw)`, `set_with_expiry_in<K, V>(cf_name, key, &value, expire_time)`
+    *   `merge_in<K, PatchVal>(cf_name, key, &merge_value)`, `merge_raw_in<K>(cf_name, key, raw_operand)`
+    *   `delete_in<K>(cf_name, key)`, `delete_range_in<K>(cf_name, start, end)`
+*   All methods return `StoreResult<&mut Self>` for chaining, use the same typed serialization as `BatchWriter`, and resolve CF handles internally.
+*   `commit(self)` / `discard(self)` finalize (same RAII drop-warning semantics as `BatchWriter`). `raw_batch_mut() -> StoreResult<&mut rocksdb::WriteBatch>` remains available as a last-resort escape hatch.
+
+> **Transactional stores** (`RocksDbCFTxnStore`, `RocksDbCFOptimisticTxnStore`) do **not** use batch writers. A transaction is already a multi-CF atomic unit: use the CF-aware methods on `TransactionContext` / `OptimisticTransactionContext` (`put_cf`, `merge_cf`, `delete_cf`, …) followed by `commit()`.
 
 ---
 

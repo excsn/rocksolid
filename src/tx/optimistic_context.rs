@@ -4,6 +4,7 @@ use super::cf_optimistic_tx_store::RocksDbCFOptimisticTxnStore;
 use crate::bytes::AsBytes;
 use crate::error::{StoreError, StoreResult};
 use crate::iter::helpers::{GeneralFactory, IterationHelper, PrefixFactory};
+use crate::iter::seekable::SeekableRows;
 use crate::iter::{IterConfig, IterationResult};
 use crate::types::{MergeValue, ValueWithExpiry};
 use crate::{IterationControlDecision, deserialize_kv, deserialize_kv_expiry, serialization};
@@ -388,7 +389,7 @@ impl<'store> OptimisticTransactionContext<'store> {
 
     let general_iterator_factory: GeneralFactory<'txn_lt> = Box::new(move |mode| {
       let read_opts = ReadOptions::default();
-      let iter: Box<dyn Iterator<Item = Result<(Box<[u8]>, Box<[u8]>), rocksdb::Error>> + 'txn_lt> =
+      let iter: Box<dyn SeekableRows + 'txn_lt> =
         if cf_name_for_general == rocksdb::DEFAULT_COLUMN_FAMILY_NAME {
           Box::new(self.txn.iterator_opt(mode, read_opts))
         } else {
@@ -399,7 +400,7 @@ impl<'store> OptimisticTransactionContext<'store> {
     });
 
     let prefix_iterator_factory: PrefixFactory<'txn_lt> = Box::new(move |prefix_bytes: &[u8]| {
-      let iter: Box<dyn Iterator<Item = Result<(Box<[u8]>, Box<[u8]>), rocksdb::Error>> + 'txn_lt> =
+      let iter: Box<dyn SeekableRows + 'txn_lt> =
         if cf_name_for_prefix == rocksdb::DEFAULT_COLUMN_FAMILY_NAME {
           Box::new(self.txn.prefix_iterator(prefix_bytes))
         } else {

@@ -30,6 +30,7 @@ This document provides a detailed API reference for the `rocksolid` library.
 *   `pub fn db_raw(&self) -> std::sync::Arc<rocksdb::DB>`
 *   `pub fn get_cf_handle(&self, cf_name: &str) -> rocksolid::error::StoreResult<std::sync::Arc<rocksdb::BoundColumnFamily>>`
 *   `pub fn batch_writer(&self, cf_name: &str) -> rocksolid::batch::BatchWriter<'_>`
+*   `pub fn batch_writer_multi_cf(&self) -> rocksolid::batch::MultiCfBatchWriter<'_>` *(Atomic writes across multiple CFs)*
 *   `pub fn flush_wal(&self, sync: bool) -> rocksolid::error::StoreResult<()>`
 *   `pub fn flush_cf(&self, cf_name: &str) -> rocksolid::error::StoreResult<()>`
 *   `pub fn flush_all_cfs(&self) -> rocksolid::error::StoreResult<()>`
@@ -44,6 +45,7 @@ This document provides a detailed API reference for the `rocksolid` library.
 *   `pub fn write_batch(&self) -> rocksdb::WriteBatch`
 *   `pub fn write(&self, batch: rocksdb::WriteBatch) -> rocksolid::error::StoreResult<()>`
 *   `pub fn batch_writer(&self) -> rocksolid::batch::BatchWriter<'_>` *(Targets default CF)*
+*   `pub fn batch_writer_multi_cf(&self) -> rocksolid::batch::MultiCfBatchWriter<'_>` *(Atomic writes across multiple CFs)*
 *   `pub fn flush_wal(&self, sync: bool) -> rocksolid::error::StoreResult<()>`
 *   `pub fn flush(&self) -> rocksolid::error::StoreResult<()>` *(Flushes default CF memtable)*
 *   *(Implements `rocksolid::store::DefaultCFOperations`)*
@@ -374,7 +376,8 @@ This document provides a detailed API reference for the `rocksolid` library.
 *   `DeserializedItems(Box<dyn Iterator<Item = rocksolid::error::StoreResult<(OutK, OutV)>> + 'iter_lt>)`
 
 **Enum `rocksolid::types::IterationControlDecision`**
-*   Variants: `Keep`, `Skip`, `Stop`.
+*   Variants: `Keep`, `Skip`, `Stop`, `SeekTo(Vec<u8>)`.
+*   `SeekTo(target)` jumps the iteration cursor forward to the first key `>= target` (forward) / `<= target` (reverse), skipping the intervening range in a single seek rather than walking each key. It is **forward-only**: a target that does not advance the cursor is treated as `Stop` (guaranteeing termination). A seek past an active `prefix` bound ends the scan, since the implicit prefix-`Stop` control fires on the first non-matching key. Honored across all iteration modes and all store types (non-transactional, pessimistic, and optimistic).
 
 ---
 
@@ -402,6 +405,26 @@ This document provides a detailed API reference for the `rocksolid` library.
 *   `pub fn raw_batch_mut(&mut self) -> rocksolid::error::StoreResult<&mut rocksdb::WriteBatch>`
 *   `pub fn commit(self) -> rocksolid::error::StoreResult<()>`
 *   `pub fn discard(self)` (Returns `()`)
+
+**Struct `rocksolid::batch::MultiCfBatchWriter<'a>`**
+*Typed `WriteBatch` that commits writes spanning multiple Column Families atomically. Obtain via `RocksDbCFStore::batch_writer_multi_cf()` or `RocksDbStore::batch_writer_multi_cf()`. Each method takes the target `cf_name` (use `rocksdb::DEFAULT_COLUMN_FAMILY_NAME` for the default CF). Same typed serialization and RAII commit-once/discard/drop-warning semantics as `BatchWriter`.*
+*   `(crate) fn new(store: &'a rocksolid::cf_store::RocksDbCFStore) -> Self`
+*   `pub fn set_in<Key, Val>(&mut self, cf_name: &str, key: Key, val: &Val) -> rocksolid::error::StoreResult<&mut Self>`
+    *   `Key: rocksolid::bytes::AsBytes + std::hash::Hash + Eq + PartialEq + std::fmt::Debug`
+    *   `Val: serde::Serialize`
+*   `pub fn set_raw_in<Key>(&mut self, cf_name: &str, key: Key, raw_val: &[u8]) -> rocksolid::error::StoreResult<&mut Self>`
+*   `pub fn set_with_expiry_in<Key, Val>(&mut self, cf_name: &str, key: Key, val: &Val, expire_time: u64) -> rocksolid::error::StoreResult<&mut Self>`
+    *   `Val: serde::Serialize + serde::de::DeserializeOwned + std::fmt::Debug`
+*   `pub fn merge_in<Key, PatchVal>(&mut self, cf_name: &str, key: Key, merge_value: &rocksolid::types::MergeValue<PatchVal>) -> rocksolid::error::StoreResult<&mut Self>`
+    *   `PatchVal: serde::Serialize + std::fmt::Debug`
+*   `pub fn merge_raw_in<Key>(&mut self, cf_name: &str, key: Key, raw_merge_op: &[u8]) -> rocksolid::error::StoreResult<&mut Self>`
+*   `pub fn delete_in<Key>(&mut self, cf_name: &str, key: Key) -> rocksolid::error::StoreResult<&mut Self>`
+*   `pub fn delete_range_in<Key>(&mut self, cf_name: &str, start_key: Key, end_key: Key) -> rocksolid::error::StoreResult<&mut Self>`
+    *   (All `Key: rocksolid::bytes::AsBytes + std::hash::Hash + Eq + PartialEq + std::fmt::Debug`)
+*   `pub fn raw_batch_mut(&mut self) -> rocksolid::error::StoreResult<&mut rocksdb::WriteBatch>`
+*   `pub fn commit(self) -> rocksolid::error::StoreResult<()>`
+*   `pub fn discard(self)` (Returns `()`)
+*   *Note: transactional stores do not use batch writers — a transaction is already a multi-CF atomic unit (use `TransactionContext` / `OptimisticTransactionContext` CF-aware methods + `commit()`).*
 
 ---
 

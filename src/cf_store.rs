@@ -4,6 +4,7 @@ use crate::config::{RocksDbCFStoreConfig, convert_recovery_mode, default_full_me
 use crate::deserialize_kv_expiry;
 use crate::error::{StoreError, StoreResult};
 use crate::iter::helpers::{GeneralFactory, IterationHelper, PrefixFactory};
+use crate::iter::seekable::SeekableRows;
 use crate::iter::{ControlledIter, IterConfig, IterationMode, IterationResult};
 use crate::serialization::{deserialize_kv, deserialize_value, serialize_key, serialize_value};
 use crate::tuner::{PatternTuner, Tunable};
@@ -392,9 +393,15 @@ impl RocksDbCFStore {
     Ok(())
   }
 
-  /// Creates a `BatchWriter` for this store, allowing atomic operations across CFs.
+  /// Creates a `BatchWriter` for this store, targeting a single Column Family.
   pub fn batch_writer(&self, cf_name: &str) -> BatchWriter<'_> {
     BatchWriter::new(self, cf_name.to_string())
+  }
+
+  /// Creates a [`MultiCfBatchWriter`](crate::batch::MultiCfBatchWriter) for this store,
+  /// allowing atomic writes spanning multiple Column Families in one batch.
+  pub fn batch_writer_multi_cf(&self) -> crate::batch::MultiCfBatchWriter<'_> {
+    crate::batch::MultiCfBatchWriter::new(self)
   }
 
   /// Destroys the database files at the given path. Use with extreme caution.
@@ -727,7 +734,7 @@ impl CFOperations for RocksDbCFStore {
 
     let general_iterator_factory: GeneralFactory<'store_lt> = Box::new(move |mode| {
       let read_opts = ReadOptions::default();
-      let iter: Box<dyn Iterator<Item = Result<(Box<[u8]>, Box<[u8]>), rocksdb::Error>> + 'store_lt> =
+      let iter: Box<dyn SeekableRows + 'store_lt> =
         if cf_name_for_general == rocksdb::DEFAULT_COLUMN_FAMILY_NAME {
           Box::new(self.db.iterator_opt(mode, read_opts))
         } else {
@@ -738,7 +745,7 @@ impl CFOperations for RocksDbCFStore {
     });
 
     let prefix_iterator_factory: PrefixFactory<'store_lt> = Box::new(move |prefix_bytes: &[u8]| {
-      let iter: Box<dyn Iterator<Item = Result<(Box<[u8]>, Box<[u8]>), rocksdb::Error>> + 'store_lt> =
+      let iter: Box<dyn SeekableRows + 'store_lt> =
         if cf_name_for_prefix == rocksdb::DEFAULT_COLUMN_FAMILY_NAME {
           Box::new(self.db.prefix_iterator(prefix_bytes))
         } else {

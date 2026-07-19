@@ -1,10 +1,12 @@
 pub(crate) mod helpers;
+pub(crate) mod seekable;
 
 use std::fmt::Debug;
 
 use serde::de::DeserializeOwned;
 
 use crate::error::StoreError;
+use crate::iter::seekable::SeekableRows;
 use crate::types::IterationControlDecision;
 
 /// Defines the operational mode for an iterator.
@@ -114,13 +116,14 @@ impl<'cfg_lt, SerKey> IterConfig<'cfg_lt, SerKey, (), ()> {
 }
 
 /// Iterator wrapper that applies control Fn and deserializes values
-pub struct ControlledIter<'iter_lt, R, OutK, OutV>
+pub(crate) struct ControlledIter<'iter_lt, R, OutK, OutV>
 where
-  R: Iterator<Item = Result<(Box<[u8]>, Box<[u8]>), rocksdb::Error>> + 'iter_lt,
+  R: SeekableRows + 'iter_lt,
   OutK: DeserializeOwned + Debug + 'iter_lt,
   OutV: DeserializeOwned + Debug + 'iter_lt,
 {
   pub(crate) raw: R,
+  pub(crate) reverse: bool,
   pub(crate) control: Option<Box<dyn FnMut(&[u8], &[u8], usize) -> IterationControlDecision + 'iter_lt>>,
   pub(crate) deserializer: Box<dyn FnMut(&[u8], &[u8]) -> Result<(OutK, OutV), StoreError> + 'iter_lt>,
   pub(crate) items_kept_count: usize,
@@ -129,7 +132,7 @@ where
 
 impl<'iter_lt, R, OutK, OutV> Iterator for ControlledIter<'iter_lt, R, OutK, OutV>
 where
-  R: Iterator<Item = Result<(Box<[u8]>, Box<[u8]>), rocksdb::Error>> + 'iter_lt,
+  R: SeekableRows + 'iter_lt,
   OutK: DeserializeOwned + Debug + 'iter_lt,
   OutV: DeserializeOwned + Debug + 'iter_lt,
 {
@@ -146,11 +149,18 @@ where
                 continue;
               }
               IterationControlDecision::Keep => {}
+              IterationControlDecision::SeekTo(target) => {
+                if !seek_advances(&target, &key_bytes, self.reverse) {
+                  return None; // non-advancing seek → Stop (guarantees termination)
+                }
+                self.raw.seek_to(&target, self.reverse);
+                continue;
+              }
             }
           }
           // Apply deserializer
           let deserialized_item = (self.deserializer)(&key_bytes, &val_bytes);
-          self.items_kept_count += 1; 
+          self.items_kept_count += 1;
           return Some(deserialized_item);
         }
         Some(Err(e)) => return Some(Err(StoreError::RocksDb(e))),
@@ -158,4 +168,21 @@ where
       }
     }
   }
+}
+
+/// Returns `true` if seeking to `target` strictly advances the cursor past
+/// `current` in the iteration direction. A non-advancing `SeekTo` is treated as
+/// `Stop` by the control loops, so iteration always terminates.
+pub(crate) fn seek_advances(target: &[u8], current: &[u8], reverse: bool) -> bool {
+  let advances = if reverse {
+    target < current
+  } else {
+    target > current
+  };
+  if !advances {
+    log::debug!(
+      "rocksolid iteration: SeekTo target did not advance the cursor (reverse={reverse}); treating as Stop"
+    );
+  }
+  advances
 }
