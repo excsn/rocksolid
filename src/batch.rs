@@ -212,10 +212,10 @@ impl<'a> Drop for BatchWriter<'a> {
   fn drop(&mut self) {
     if !self.committed_or_discarded {
       log::warn!(
-                "BatchWriter for DB at '{}' (CF: '{}') dropped without calling commit() or discard(). Batch operations were NOT applied.",
-                self.store.path(),
-                self.cf_name
-            );
+        "BatchWriter for DB at '{}' (CF: '{}') dropped without calling commit() or discard(). Batch operations were NOT applied.",
+        self.store.path(),
+        self.cf_name
+      );
       // If not committed/discarded, the inner WriteBatch is dropped normally here.
       // WriteBatch has no rollback, so there is nothing else to do.
     }
@@ -283,11 +283,7 @@ impl<'a> MultiCfBatchWriter<'a> {
   {
     let sk = serialization::serialize_key(key)?;
     let sv = serialization::serialize_value(val)?;
-    self.dispatch(
-      cf_name,
-      |b| b.put(&sk, &sv),
-      |b, h| b.put_cf(h, &sk, &sv),
-    )
+    self.dispatch(cf_name, |b| b.put(&sk, &sv), |b, h| b.put_cf(h, &sk, &sv))
   }
 
   pub fn set_raw_in<Key>(&mut self, cf_name: &str, key: Key, raw_val: &[u8]) -> StoreResult<&mut Self>
@@ -295,11 +291,7 @@ impl<'a> MultiCfBatchWriter<'a> {
     Key: AsBytes + Hash + Eq + PartialEq + Debug,
   {
     let sk = serialization::serialize_key(key)?;
-    self.dispatch(
-      cf_name,
-      |b| b.put(&sk, raw_val),
-      |b, h| b.put_cf(h, &sk, raw_val),
-    )
+    self.dispatch(cf_name, |b| b.put(&sk, raw_val), |b, h| b.put_cf(h, &sk, raw_val))
   }
 
   pub fn set_with_expiry_in<Key, Val>(
@@ -316,11 +308,7 @@ impl<'a> MultiCfBatchWriter<'a> {
     let sk = serialization::serialize_key(key)?;
     let vwe = ValueWithExpiry::from_value(expire_time, val)?;
     let sv = vwe.serialize_for_storage();
-    self.dispatch(
-      cf_name,
-      |b| b.put(&sk, &sv),
-      |b, h| b.put_cf(h, &sk, &sv),
-    )
+    self.dispatch(cf_name, |b| b.put(&sk, &sv), |b, h| b.put_cf(h, &sk, &sv))
   }
 
   pub fn merge_in<Key, PatchVal>(
@@ -335,11 +323,7 @@ impl<'a> MultiCfBatchWriter<'a> {
   {
     let sk = serialization::serialize_key(key)?;
     let smo = serialization::serialize_value(merge_value)?;
-    self.dispatch(
-      cf_name,
-      |b| b.merge(&sk, &smo),
-      |b, h| b.merge_cf(h, &sk, &smo),
-    )
+    self.dispatch(cf_name, |b| b.merge(&sk, &smo), |b, h| b.merge_cf(h, &sk, &smo))
   }
 
   pub fn merge_raw_in<Key>(&mut self, cf_name: &str, key: Key, raw_merge_op: &[u8]) -> StoreResult<&mut Self>
