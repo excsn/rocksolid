@@ -28,7 +28,6 @@ use serde::{de::DeserializeOwned, Serialize};
 use std::fmt::Debug;
 use std::hash::Hash;
 
-// --- Type Aliases ---
 
 /// Type alias for a store using a Pessimistic `TransactionDB`.
 /// This is the primary type for interacting with a transactional RocksDB instance.
@@ -50,8 +49,6 @@ pub type WriteBatchTransaction = WriteBatchWithTransaction<true>;
 /// Use static helpers like `put_in_txn`, `get_in_txn` to operate on it.
 pub type Tx<'a> = Transaction<'a, TransactionDB>;
 
-// --- Static Helper Functions for Pessimistic Transaction Management ---
-// (Kept outside impl as pure helpers if not part of original `impl`)
 
 /// Commits the given pessimistic transaction (`Tx`).
 pub fn commit_transaction(txn: Tx) -> StoreResult<()> {
@@ -63,7 +60,6 @@ pub fn rollback_transaction(txn: Tx) -> StoreResult<()> {
   txn.rollback().map_err(StoreError::RocksDb)
 }
 
-// --- Static Helper Functions for operations ON a Tx object ---
 
 /// Gets a value from within a pessimistic transaction (`&Tx`), seeing uncommitted changes.
 pub fn get_in_txn<Key, Val>(txn: &Tx, key: Key) -> StoreResult<Option<Val>>

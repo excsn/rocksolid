@@ -5,8 +5,8 @@ use rocksolid::store::DefaultCFOperations;
 
 use std::fs;
 
-use rocksolid::config::RocksDbStoreConfig; // Use new config for default-CF store
-use rocksolid::{RocksDbStore, StoreResult}; // RocksDbStore is the default-CF wrapper
+use rocksolid::config::RocksDbStoreConfig;
+use rocksolid::{RocksDbStore, StoreResult};
 use serde::{Deserialize, Serialize};
 use tempfile::TempDir;
 
@@ -16,7 +16,6 @@ struct TestData {
   data: String,
 }
 
-// Helper function for test DB paths (can be shared or duplicated)
 fn get_int_test_db_path(dir: &TempDir, name: &str) -> std::path::PathBuf {
   let mut db_path = dir.path().to_path_buf();
 
@@ -33,7 +32,6 @@ fn get_int_test_db_path(dir: &TempDir, name: &str) -> std::path::PathBuf {
 #[test]
 fn test_open_store() -> StoreResult<()> {
   setup_logging();
-  // StoreResult for convenience
   let temp_dir_guard = tempfile::tempdir().unwrap();
   let dir = get_int_test_db_path(&temp_dir_guard, "open_store_db");
 
@@ -44,10 +42,8 @@ fn test_open_store() -> StoreResult<()> {
     ..Default::default()
   };
   let store = RocksDbStore::open(config.clone())?;
-  // DB is open if we get here without error
 
   drop(store);
-  // Optional: explicit destroy for testing destroy itself
   RocksDbStore::destroy(std::path::Path::new(&db_path_str), config)?;
   Ok(())
 }
@@ -71,7 +67,7 @@ fn test_put_get() -> StoreResult<()> {
     data: "hello".to_string(),
   };
 
-  store.put(&key, &value)?; // Operates on default CF
+  store.put(&key, &value)?;
 
   let retrieved = store.get::<_, TestData>(&key)?;
   assert_eq!(retrieved, Some(value));
@@ -100,7 +96,7 @@ fn test_get_raw() -> StoreResult<()> {
   let key = "raw_key";
   let raw_value = vec![1, 2, 3, 4, 5];
 
-  store.put_raw(&key, &raw_value)?; // Operates on default CF
+  store.put_raw(&key, &raw_value)?;
 
   let retrieved_raw = store.get_raw(&key)?;
   assert_eq!(retrieved_raw, Some(raw_value));
@@ -133,7 +129,7 @@ fn test_expiry() -> StoreResult<()> {
   };
   let expire_ts = 1234567890; // Example timestamp
 
-  store.put_with_expiry(&key, &value, expire_ts)?; // Operates on default CF
+  store.put_with_expiry(&key, &value, expire_ts)?;
 
   let retrieved_with_expiry = store.get_with_expiry::<_, TestData>(&key)?;
   assert!(retrieved_with_expiry.is_some());
@@ -176,7 +172,7 @@ fn test_multiget() -> StoreResult<()> {
   store.put(&key2, &val2)?;
 
   let keys_to_get = vec![key1.clone(), key3.clone(), key2.clone()];
-  let results = store.multiget::<String, TestData>(&keys_to_get)?; // Operates on default CF
+  let results = store.multiget::<String, TestData>(&keys_to_get)?;
 
   assert_eq!(results.len(), 3);
   assert_eq!(results[0], Some(val1));
@@ -188,7 +184,3 @@ fn test_multiget() -> StoreResult<()> {
   Ok(())
 }
 
-// Note: Transactional tests using `RocksDbTxnStore` would be similar in structure
-// but would use `RocksDbTxnStore::open` and `tx::tx_store::RocksDbTxnStoreConfig`.
-// Merge operator tests for `RocksDbStore` would involve setting `default_cf_merge_operator`
-// in `RocksDbStoreConfig`.

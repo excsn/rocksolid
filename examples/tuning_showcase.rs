@@ -52,19 +52,14 @@ fn main() -> StoreResult<()> {
   // 2. Define a custom options callback (optional)
   let db_path_for_closure = db_path.clone();
   let custom_opts_fn = Arc::new(
-    // Add `move` to the closure to take ownership of captured variables
     move |db_opts_tunable: &mut Tunable<RocksDbOptions>,
           cf_opts_map_tunable: &mut HashMap<String, Tunable<RocksDbOptions>>| {
       println!("Applying custom DB options...");
-      // Now uses the owned db_path_for_closure
       let log_dir_path = db_path_for_closure.join("logs");
       // Create the log directory if it doesn't exist, as set_db_log_dir might expect it
       if !log_dir_path.exists() {
         if let Err(e) = std::fs::create_dir_all(&log_dir_path) {
           eprintln!("Failed to create log directory {:?}: {}", log_dir_path, e);
-          // Optionally, decide how to handle this error. For an example, panic or log.
-          // For robustness in real code, this should be handled more gracefully.
-          // For this example, we'll proceed and let RocksDB potentially error out if it needs the dir.
         }
       }
       db_opts_tunable.inner.set_db_log_dir(log_dir_path.to_str().unwrap());
@@ -109,9 +104,6 @@ fn main() -> StoreResult<()> {
   match rocksolid::RocksDbCFStore::open(config) {
     Ok(_store) => {
       println!("Store opened successfully with specified tuning profiles and custom options.");
-      // You can now use the store.
-      // For example, put some data to ensure it's working.
-      // _store.put_cf(CF_HIGH_WRITE, "test_key", &"test_value".to_string())?;
     }
     Err(e) => {
       eprintln!("Failed to open store: {}", e);

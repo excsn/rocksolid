@@ -7,7 +7,6 @@ use matchit::{Params, Router};
 use once_cell::sync::Lazy;
 use parking_lot::RwLock;
 use rocksdb::compaction_filter::Decision as RocksDbDecision;
-use std::collections::binary_heap;
 use std::sync::Arc;
 
 /// Signature for handler functions used by the compaction filter router.
@@ -22,8 +21,6 @@ use std::sync::Arc;
 pub type CompactionFilterRouteHandlerFn =
   Arc<dyn Fn(u32, &[u8], &[u8], &Params) -> RocksDbDecision + Send + Sync + 'static>;
 
-// Global router for compaction filter handlers.
-// All CFs configured to use the "router" compaction filter will share these routes.
 static COMPACTION_FILTER_ROUTER: Lazy<RwLock<Router<CompactionFilterRouteHandlerFn>>> =
   Lazy::new(|| RwLock::new(Router::new()));
 
@@ -60,13 +57,12 @@ impl CompactionFilterRouterBuilder {
   pub fn add_route(&mut self, route_pattern: &str, handler: CompactionFilterRouteHandlerFn) -> StoreResult<&mut Self> {
     let mut router_guard = COMPACTION_FILTER_ROUTER.write();
     router_guard.insert(route_pattern.to_string(), handler).map_err(|e| {
-      // Ensure pattern is String
       StoreError::InvalidConfiguration(format!(
         "Invalid compaction filter route pattern '{}': {}",
         route_pattern, e
       ))
     })?;
-    drop(router_guard); // Release lock
+    drop(router_guard);
     self.routes_added = true;
     Ok(self)
   }
@@ -94,7 +90,6 @@ impl CompactionFilterRouterBuilder {
 
     Ok(RockSolidCompactionFilterRouterConfig {
       name: operator_name,
-      // Store the actual fn pointer to the router logic.
       filter_fn_ptr: router_compaction_filter_fn,
     })
   }
@@ -112,15 +107,12 @@ pub fn router_compaction_filter_fn(level: u32, key_bytes: &[u8], value_bytes: &[
       let router_guard = COMPACTION_FILTER_ROUTER.read();
       if let Ok(match_result) = router_guard.at(key_str) {
         let handler_arc = match_result.value; 
-        // Execute the matched handler
         return handler_arc(level, key_bytes, value_bytes, &match_result.params);
       } else {
-        // No route matched for this key.
         RocksDbDecision::Keep
       }
     }
     Err(_) => {
-      // Key is not valid UTF-8. Cannot route based on string patterns.
       log::warn!(
         "Compaction filter key (hex: {:x?}) is not valid UTF-8. Cannot route. Defaulting to Keep.",
         key_bytes

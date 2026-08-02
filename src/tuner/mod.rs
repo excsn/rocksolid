@@ -4,7 +4,7 @@
 //! - `TuningProfile`: An enum representing pre-defined sets of RocksDB configurations
 //!   tailored for common workloads.
 //! - `PatternTuner`: A trait implemented by `TuningProfile` to apply its settings.
-//! - `Tunable`: A wrapper around `rocksdb::Options` or `rocksdb::ColumnFamilyOptions`
+//! - `Tunable`: A wrapper around `rocksdb::Options`
 //!   that allows profiles to `tune` options (if not explicitly `set` and locked).
 //! - `tunable_methods!`: A macro to help generate setter and tuner methods on `Tunable`.
 

@@ -1,4 +1,3 @@
-// Path: examples/cf_store_iteration_example.rs
 
 use rocksolid::cf_store::{CFOperations, RocksDbCFStore};
 use rocksolid::config::{BaseCfConfig, RocksDbCFStoreConfig};
@@ -12,10 +11,6 @@ use tempfile::TempDir;
 use std::collections::HashMap;
 use std::fmt::Debug;
 
-// MyKey is no longer needed if we simplify cf1 keys to String.
-// If we were to keep it for some reason, the previous corrected version for AsBytes/ByteDecodable
-// (with the internal string cache for AsBytes -> &[u8]) would be the way.
-// For this simplified version, we'll remove MyKey.
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
 struct MyValue {
@@ -83,7 +78,6 @@ fn main() -> StoreResult<()> {
 
   println!("\n--- 1. Deserialize Mode (String Keys) ---");
   // Iterate over cf1_name, deserializing String keys and MyValue values
-  // SerKey = String, OutK = String, OutV = MyValue
   let iter_config_deserialize = IterConfig::new_deserializing(
     cf1_name.clone(),
     None,
@@ -110,7 +104,6 @@ fn main() -> StoreResult<()> {
 
   println!("\n--- 2. Raw Mode (String Keys for Prefix) ---");
   // Iterate over cf2_name, getting raw bytes, with a String prefix
-  // SerKey = String (for prefix), OutK = Vec<u8>, OutV = Vec<u8>
   let prefix_cf2 = "prefix_1_".to_string();
   let iter_config_raw = IterConfig::new_raw(
     cf2_name.clone(),
@@ -138,7 +131,6 @@ fn main() -> StoreResult<()> {
 
   println!("\n--- 3. ControlOnly Mode (String Start Key) ---");
   // Iterate over cf1_name, applying a control function. Start key is a String.
-  // SerKey = String (for start_key), OutK = (), OutV = ()
   let mut items_processed_count = 0;
   let start_key_control = "alpha:1".to_string();
 
@@ -179,7 +171,6 @@ fn main() -> StoreResult<()> {
 
   println!("\n--- 4. Deserialize with String Prefix and Control (Reverse) ---");
   // Iterate over cf1_name, with String prefix "alpha:", reverse, stopping after 1 item
-  // SerKey = String (for prefix), OutK = String, OutV = MyValue
   let prefix_for_alpha = "alpha:".to_string();
   let mut count_reverse = 0;
   let control_fn_reverse = Box::new(move |_k: &[u8], _v: &[u8], _idx: usize| {

@@ -6,7 +6,7 @@ use crate::bytes::AsBytes;
 use crate::error::{StoreError, StoreResult};
 use crate::iter::helpers::{GeneralFactory, IterationHelper, PrefixFactory};
 use crate::iter::seekable::SeekableRows;
-use crate::iter::{ControlledIter, IterConfig, IterationMode, IterationResult};
+use crate::iter::{IterConfig, IterationResult};
 use crate::types::{MergeValue, ValueWithExpiry};
 use crate::{IterationControlDecision, deserialize_kv, deserialize_kv_expiry, serialization};
 
@@ -36,8 +36,6 @@ pub struct TransactionContext<'store> {
   txn: ManuallyDrop<Transaction<'store, TransactionDB>>, // Lifetime 'store ties txn to the store's internal DB
   /// Flag to track if commit or rollback has been explicitly called.
   completed: bool,
-  // Potentially store WriteOptions if commit needs specific options.
-  // write_options: RocksDbWriteOptions,
 }
 
 impl<'store> TransactionContext<'store> {
@@ -45,14 +43,13 @@ impl<'store> TransactionContext<'store> {
   /// Typically called via `RocksDbTxnStore::transaction_context()`.
   pub(crate) fn new(
     store: &'store RocksDbCFTxnStore,
-    write_options: Option<RocksDbWriteOptions>, // Optional WriteOptions for begin_transaction
+    write_options: Option<RocksDbWriteOptions>,
   ) -> Self {
     let txn = store.begin_transaction(write_options);
     TransactionContext {
       store,
       txn: ManuallyDrop::new(txn),
       completed: false,
-      // write_options: write_options.cloned().unwrap_or_default(), // If storing
     }
   }
 
@@ -67,7 +64,6 @@ impl<'store> TransactionContext<'store> {
     }
   }
 
-  // --- Write Methods (Operating on the default CF via self.store) ---
 
   /// Stages a 'set' (put) operation on the default CF within the transaction.
   pub fn set<Key, Val>(&mut self, key: Key, val: &Val) -> StoreResult<&mut Self>
@@ -144,7 +140,6 @@ impl<'store> TransactionContext<'store> {
     Ok(self)
   }
 
-  // --- Read Methods (Operating on the default CF via self.store's transaction methods) ---
 
   /// Gets a deserialized value for the given key from the default CF *within the transaction*.
   pub fn get<Key, Val>(&self, key: Key) -> StoreResult<Option<Val>>
@@ -178,7 +173,7 @@ impl<'store> TransactionContext<'store> {
     Val: Serialize + DeserializeOwned + Debug,
   {
     self.check_completed()?;
-    let opt_raw = self.get_raw(key)?; // Uses default CF
+    let opt_raw = self.get_raw(key)?;
     opt_raw.map_or(Ok(None), |bytes| ValueWithExpiry::from_slice(&bytes).map(Some))
   }
 
@@ -195,7 +190,6 @@ impl<'store> TransactionContext<'store> {
     }
   }
 
-  // --- Write Methods (CF-Aware) ---
 
   /// Stages a 'put' operation on a named Column Family within the transaction.
   pub fn put_cf<Key, Val>(&mut self, cf_name: &str, key: Key, val: &Val) -> StoreResult<&mut Self>
@@ -273,7 +267,6 @@ impl<'store> TransactionContext<'store> {
     Ok(self)
   }
 
-  // --- Read Methods (CF-Aware) ---
 
   /// Gets a deserialized value from a named Column Family within the transaction.
   pub fn get_cf<Key, Val>(&self, cf_name: &str, key: Key) -> StoreResult<Option<Val>>
@@ -313,7 +306,6 @@ impl<'store> TransactionContext<'store> {
     self.store.exists_in_txn(&self.txn, cf_name, key)
   }
 
-  // --- Direct Access to the underlying rocksdb::Transaction object ---
 
   /// Provides immutable access to the underlying `rocksdb::Transaction`.
   /// Use this for advanced operations not exposed by `TransactionContext`,
@@ -331,7 +323,6 @@ impl<'store> TransactionContext<'store> {
     Ok(&mut self.txn)
   }
 
-  // --- Commit / Rollback ---
 
   /// Commits the transaction, applying all staged operations atomically.
   /// Consumes the `TransactionContext`.
@@ -353,7 +344,6 @@ impl<'store> TransactionContext<'store> {
     Ok(())
   }
 
-  // --- Iteration Methods ---
 
   /// General purpose iteration method that operates within the transaction.
   ///

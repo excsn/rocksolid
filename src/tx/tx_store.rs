@@ -24,7 +24,6 @@ use std::{collections::HashMap, fmt::Debug, path::Path, sync::Arc};
 pub type CustomDbAndDefaultFn = dyn for<'a> Fn(&'a str, &'a mut Tunable<RocksDbOptions>) + Send + Sync + 'static;
 pub type CustomDbAndDefaultCb = Option<Box<CustomDbAndDefaultFn>>;
 
-// --- Configuration for RocksDbTxnStore (Default CF focused) ---
 pub struct RocksDbTxnStoreConfig {
   pub path: String,
   pub create_if_missing: bool,
@@ -83,7 +82,6 @@ impl From<RocksDbTxnStoreConfig> for RocksDbTransactionalStoreConfig {
     let custom_db_and_all_cf_callback: CustomDbAndCfCb = if let Some(user_fn) = cfg.custom_options_default_cf_and_db {
       Some(Box::from(
         move |cf_name: &str, db_opts: &mut Tunable<RocksDbOptions>| {
-          // The user's function for the simple store only cares about the default CF.
           if cf_name == rocksdb::DEFAULT_COLUMN_FAMILY_NAME {
             user_fn(cf_name, db_opts);
           }
@@ -157,7 +155,6 @@ impl RocksDbTxnStore {
 }
 
 impl DefaultCFOperations for RocksDbTxnStore {
-  // --- Read operations on COMMITTED data (default CF) ---
 
   fn get<K, V>(&self, key: K) -> StoreResult<Option<V>>
   where
@@ -227,9 +224,7 @@ impl DefaultCFOperations for RocksDbTxnStore {
       .multi_get(ser_keys)
       .into_iter()
       .map(|res_opt_dbvec| {
-        // Each item is Result<Option<DBVector>, Error>
         res_opt_dbvec.map_or(Ok(None), |opt_dbvec| {
-          // opt_dbvec is Option<DBVector>
           opt_dbvec.map_or(Ok(None), |dbvec| serialization::deserialize_value(&dbvec).map(Some))
         })
       })
@@ -253,7 +248,7 @@ impl DefaultCFOperations for RocksDbTxnStore {
       .multi_get(ser_keys)
       .into_iter()
       .map(|res_opt_dbvec| res_opt_dbvec.map(|opt_dbvec| opt_dbvec.map(|dbvec| dbvec.to_vec())))
-      .collect::<Result<Vec<_>, _>>() // Collect into Result<Vec<Option<Vec<u8>>>, Error>
+      .collect::<Result<Vec<_>, _>>()
       .map_err(StoreError::RocksDb)
   }
 
@@ -269,7 +264,6 @@ impl DefaultCFOperations for RocksDbTxnStore {
       .collect()
   }
 
-  // --- Write operations directly on store (COMMITTED state, default CF) ---
   fn put<K, V>(&self, key: K, value: &V) -> StoreResult<()>
   where
     K: AsBytes + Hash + Eq + PartialEq + Debug,
@@ -277,7 +271,6 @@ impl DefaultCFOperations for RocksDbTxnStore {
   {
     let ser_key = serialization::serialize_key(key)?;
     let ser_val = serialization::serialize_value(value)?;
-    // Arc<TransactionDB> implements WriteOps
     self
       .cf_store
       .db_txn_raw()
@@ -357,7 +350,6 @@ impl DefaultCFOperations for RocksDbTxnStore {
       .delete_range(DEFAULT_COLUMN_FAMILY_NAME, start_key, end_key)
   }
 
-  // --- Iterator / Find Operations on COMMITTED data (default CF) ---
 
   fn iterate<'store_lt, SerKey, OutK, OutV>(
     &'store_lt self,

@@ -24,7 +24,6 @@ use bytevec::ByteDecodable;
 use rocksdb::{DEFAULT_COLUMN_FAMILY_NAME, Direction, OptimisticTransactionDB, Options as RocksDbOptions};
 use serde::{Serialize, de::DeserializeOwned};
 
-// --- Configuration for RocksDbOptimisticTxnStore (Default CF focused) ---
 
 /// Configuration for an optimistic transactional RocksDB store focused on the default Column Family.
 pub struct RocksDbOptimisticTxnStoreConfig {
@@ -144,7 +143,6 @@ impl From<RocksDbOptimisticTxnStoreConfig> for RocksDbCFOptimisticTxnStoreConfig
       },
     );
 
-    // This translation mirrors the one in tx_store.rs
     let custom_db_and_all_cf_callback: crate::tx::cf_tx_store::CustomDbAndCfCb =
       if let Some(user_fn) = cfg.custom_options_default_cf_and_db {
         let closure = move |cf_name: &str, db_opts: &mut Tunable<RocksDbOptions>| {
@@ -152,7 +150,6 @@ impl From<RocksDbOptimisticTxnStoreConfig> for RocksDbCFOptimisticTxnStoreConfig
             user_fn(cf_name, db_opts);
           }
         };
-        // Explicitly cast the Box<closure> to a Box<dyn Fn(...)>
         Some(Box::new(closure) as Box<CustomDbAndCfFn>)
       } else {
         None
@@ -193,7 +190,6 @@ impl RocksDbOptimisticTxnStore {
       config.path
     );
 
-    // Convert the simple config into the CF-aware optimistic config for the CF-aware store's open.
     let cf_optimistic_config: RocksDbCFOptimisticTxnStoreConfig = config.into();
 
     let store_impl = RocksDbCFOptimisticTxnStore::open(cf_optimistic_config)?;
@@ -204,7 +200,6 @@ impl RocksDbOptimisticTxnStore {
 
   /// Destroys the database files at the given path. Use with extreme caution.
   pub fn destroy(path: &Path, config: RocksDbOptimisticTxnStoreConfig) -> StoreResult<()> {
-    // This logic is simpler as `destroy` only needs the path and a few options.
     let cf_optimistic_config = RocksDbCFOptimisticTxnStoreConfig {
       path: config.path,
       create_if_missing: config.create_if_missing,
@@ -252,7 +247,6 @@ impl RocksDbOptimisticTxnStore {
   ///
   /// This is the recommended method for most use cases.
   pub fn transaction_context(&self) -> OptimisticTransactionContext<'_> {
-    // Delegate to the underlying CF-aware store
     self.cf_store.transaction_context()
   }
 
@@ -262,13 +256,11 @@ impl RocksDbOptimisticTxnStore {
   ///
   /// **Use with caution.**
   pub fn blind_transaction_context(&self) -> OptimisticTransactionContext<'_> {
-    // Delegate to the underlying CF-aware store
     self.cf_store.blind_transaction_context()
   }
 }
 
 impl DefaultCFOperations for RocksDbOptimisticTxnStore {
-  // --- Read operations on COMMITTED data (default CF) ---
   fn get<K, V>(&self, key: K) -> StoreResult<Option<V>>
   where
     K: AsBytes + Hash + Eq + PartialEq + Debug,
@@ -322,7 +314,6 @@ impl DefaultCFOperations for RocksDbOptimisticTxnStore {
     self.cf_store.multiget_with_expiry(DEFAULT_COLUMN_FAMILY_NAME, keys)
   }
 
-  // --- Write operations directly on store (COMMITTED state, default CF) ---
   fn put<K, V>(&self, key: K, value: &V) -> StoreResult<()>
   where
     K: AsBytes + Hash + Eq + PartialEq + Debug,
@@ -387,7 +378,6 @@ impl DefaultCFOperations for RocksDbOptimisticTxnStore {
       .delete_range(DEFAULT_COLUMN_FAMILY_NAME, start_key, end_key)
   }
 
-  // --- Iterator / Find Operations on COMMITTED data (default CF) ---
   fn iterate<'store_lt, SerKey, OutK, OutV>(
     &'store_lt self,
     config: IterConfig<'store_lt, SerKey, OutK, OutV>,

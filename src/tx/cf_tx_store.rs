@@ -27,7 +27,6 @@ use serde::{Serialize, de::DeserializeOwned};
 use std::hash::Hash;
 use std::{collections::HashMap, fmt::Debug, path::Path, sync::Arc};
 
-// --- Configuration for RocksDbCFTxnStore ---
 
 pub type CustomDbAndCfFn = dyn Fn(&str, &mut Tunable<RocksDbOptions>) + Send + Sync + 'static;
 pub type CustomDbAndCfCb = Option<Box<CustomDbAndCfFn>>;
@@ -63,7 +62,6 @@ impl Default for TransactionalEngine {
 pub struct CFTxConfig {
   /// Base configuration like tuning profile and merge operator.
   pub base_config: BaseCfConfig,
-  // Future: Add transaction-specific CF options here if any (e.g., snapshot requirements per CF)
 }
 
 /// Unified internal configuration for a CF-aware transactional RocksDB store.
@@ -78,11 +76,9 @@ pub struct RocksDbTransactionalStoreConfig {
   pub custom_options_db_and_cf: CustomDbAndCfCb,
   /// Customizes the DB-wide `Options` after hard settings and tuning profile are applied.
   pub custom_options_db: CustomDbCb,
-  // DB-wide hard settings
   pub recovery_mode: Option<RecoveryMode>,
   pub parallelism: Option<i32>,
   pub enable_statistics: Option<bool>,
-  // Engine-specific options
   pub engine: TransactionalEngine,
 }
 
@@ -107,7 +103,6 @@ impl Debug for RocksDbTransactionalStoreConfig {
   }
 }
 
-// --- RocksDbCFTxnStore Definition ---
 /// The core Column Family (CF)-aware transactional key-value store.
 ///
 /// This store provides methods to interact with a `rocksdb::TransactionDB`,
@@ -159,7 +154,6 @@ impl RocksDbCFTxnStore {
   pub fn destroy(path: &Path, cfg: RocksDbTransactionalStoreConfig) -> StoreResult<()> {
     log::warn!("Destroying RocksDB TransactionDB at path: {}", path.display());
 
-    // Use the same internal helper that `_open_db_internal` uses.
     let final_opts = internal::_build_db_wide_options(
       path.to_str().unwrap_or(""),
       Some(cfg.create_if_missing),
@@ -181,14 +175,11 @@ impl RocksDbCFTxnStore {
   /// Retrieves a shared, bound column family handle.
   pub(crate) fn get_cf_handle<'s>(&'s self, cf_name: &str) -> StoreResult<Arc<rocksdb::BoundColumnFamily<'s>>> {
     if !self.cf_names.contains_key(cf_name) {
-      // Also check if it's default, as default might not be in cf_names if only named cfs were listed
-      // but default is always accessible if db is open.
-      // However, for safety, if we rely on cf_names, then default must be listed if used.
       return Err(StoreError::UnknownCf(cf_name.to_string()));
     }
     self
       .db
-      .cf_handle(cf_name) // TransactionDB has cf_handle
+      .cf_handle(cf_name)
       .ok_or_else(|| StoreError::UnknownCf(format!("CF '{}' configured but handle not found.", cf_name)))
   }
 
@@ -197,10 +188,8 @@ impl RocksDbCFTxnStore {
     self.db.clone()
   }
 
-  // --- Transaction Management ---
   pub fn begin_transaction(&self, write_options: Option<RocksDbWriteOptions>) -> Transaction<'_, TransactionDB> {
     let wo = write_options.or_else(|| Some(RocksDbWriteOptions::default()));
-    // TransactionDBOptions for individual transaction behavior. Can be customized.
     let txn_beh_opts = TransactionOptions::default();
     self.db.transaction_opt(wo.as_ref().unwrap(), &txn_beh_opts)
   }
@@ -217,7 +206,6 @@ impl RocksDbCFTxnStore {
       }
       Err(e) => {
         if let Err(rollback_err) = txn.rollback() {
-          // Rollback if operation fails
           log::error!("Failed to rollback txn after error [{}]: {}", e, rollback_err);
         }
         Err(e)
@@ -225,8 +213,6 @@ impl RocksDbCFTxnStore {
     }
   }
 
-  // --- CF-Aware operations WITHIN a Transaction ---
-  // These methods take an explicit `txn: &Transaction` argument.
 
   pub fn get_in_txn<'txn, K, V>(
     &self,

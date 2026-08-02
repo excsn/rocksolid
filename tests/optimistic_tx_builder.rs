@@ -74,7 +74,6 @@ fn test_builder_success_with_snapshot() -> StoreResult<()> {
   let result = store.optimistic_transaction().execute_with_snapshot(|txn| {
     let cf_handle = store.get_cf_handle(CF_ACCOUNTS)?;
 
-    // Read using the transaction object
     let from_bytes = txn.get_pinned_cf(&cf_handle, "acc_a")?.expect("from account missing");
     let mut from: Account = deserialize_value(&from_bytes)?;
 
@@ -86,7 +85,6 @@ fn test_builder_success_with_snapshot() -> StoreResult<()> {
     to.balance += 25;
     to.version += 1;
 
-    // Write using the transaction object
     txn.put_cf(&cf_handle, "acc_a", serialize_value(&from)?)?;
     txn.put_cf(&cf_handle, "acc_b", serialize_value(&to)?)?;
 

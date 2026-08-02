@@ -21,14 +21,13 @@ pub enum RecoveryMode {
   TolerateCorruptedTailRecords,
 }
 
-// --- Implementation for RecoveryMode ---
 impl FromStr for RecoveryMode {
   type Err = StoreError;
 
   fn from_str(value: &str) -> Result<Self, Self::Err> {
     match value.to_lowercase().as_str() {
       "absolute" | "absoluteconsistency" => Ok(RecoveryMode::AbsoluteConsistency),
-      "pointintime" | "point_in_time" => Ok(RecoveryMode::PointInTime), // common variations
+      "pointintime" | "point_in_time" => Ok(RecoveryMode::PointInTime),
       "skipanycorruptedrecord" | "skip_corrupted" => Ok(RecoveryMode::SkipAnyCorruptedRecord),
       "toleratecorruptedtailrecords" | "tolerate_corrupted_tail" => {
           Ok(RecoveryMode::TolerateCorruptedTailRecords)
@@ -42,7 +41,6 @@ impl FromStr for RecoveryMode {
 pub type MergeFn =
   fn(new_key: &[u8], existing_val: Option<&[u8]>, operands: &MergeOperands) -> Option<Vec<u8>>;
 
-// Default merge functions
 
 /// Simple concatenation
 pub(crate) fn default_full_merge(
@@ -51,20 +49,16 @@ pub(crate) fn default_full_merge(
   let mut result_val: Vec<u8>;
   if let Some(existing) = existing_val {
     result_val = existing.to_vec();
-    // Apply all new operands to the existing value
     for op in operands {
-      result_val.extend_from_slice(op); // Simple concatenation
+      result_val.extend_from_slice(op);
     }
   } else {
-    // No existing value.
     if operands.is_empty() {
-      // No existing value and no operands to apply.
       return None;
     }
-    // Initialize with the first operand and append the rest.
     result_val = operands.iter().next().unwrap().to_vec(); // Safe since operands is not empty.
     for op_idx in 1..operands.len() {
-      result_val.extend_from_slice(operands.iter().nth(op_idx).unwrap()); // Simple concatenation
+      result_val.extend_from_slice(operands.iter().nth(op_idx).unwrap());
     }
   }
   Some(result_val)
@@ -95,7 +89,6 @@ impl std::fmt::Debug for MergeOperatorConfig {
     }
 }
 
-// --- Compaction Filter Router Types ---
 
 /// Type alias for the main router function pointer.
 /// This is the function (`router_compaction_filter_fn`) that will be directly
@@ -114,7 +107,6 @@ impl std::fmt::Debug for RockSolidCompactionFilterRouterConfig {
   fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
     f.debug_struct("RockSolidCompactionFilterRouterConfig")
       .field("name", &self.name)
-      // Printing the function pointer itself isn't very informative
       .field("filter_fn_ptr_is_set", &true)
       .finish()
   }
@@ -150,8 +142,8 @@ pub enum RockSolidComparatorOpt {
 impl RockSolidComparatorOpt {
   /// Applies this chosen comparator to the given RocksDB Options.
   pub(crate) fn apply_to_opts(
-    &self, // Method on the enum instance itself
-    cf_name: &str, // For logging
+    &self,
+    cf_name: &str,
     opts: &mut RocksDbOptions,
   ) {
     match self {
@@ -159,7 +151,6 @@ impl RockSolidComparatorOpt {
       #[cfg(feature = "natlex_sort")]
       Self::NaturalLexicographical { ignore_case } => {
         if *ignore_case {
-            // Make sure natlex_sort::... is accessible
             opts.set_comparator(
               "rocksolid_natlex_ci",
               Box::new(natlex_sort::nat_lex_byte_cmp_ignore),
@@ -192,7 +183,7 @@ impl RockSolidComparatorOpt {
         } else {
           "case-sensitive"
         };
-        let ic = *ignore_case; // Capture for the closure
+        let ic = *ignore_case;
 
         opts.set_comparator(
           comparator_name,
@@ -264,7 +255,6 @@ pub struct RocksDbCFStoreConfig {
   pub column_family_configs: HashMap<String, BaseCfConfig>,
   pub column_families_to_open: Vec<String>,
   pub custom_options_db_and_cf: Option<Arc<dyn Fn(&mut Tunable<RocksDbOptions>, &mut HashMap<String, Tunable<RocksDbOptions>>) + Send + Sync + 'static>>,
-  // DB-wide "Hard" Settings (using shared RecoveryMode enum)
   pub recovery_mode: Option<RecoveryMode>,
   pub parallelism: Option<i32>,
   pub enable_statistics: Option<bool>,
@@ -313,7 +303,7 @@ pub struct RocksDbStoreConfig {
   pub comparator: Option<RockSolidComparatorOpt>,
   pub compaction_filter_router: Option<RockSolidCompactionFilterRouterConfig>,
   pub custom_options_default_cf_and_db: Option<Arc<dyn Fn(&mut Tunable<RocksDbOptions>, &mut Tunable<RocksDbOptions>) + Send + Sync + 'static>>,
-  pub recovery_mode: Option<RecoveryMode>, // Shared enum
+  pub recovery_mode: Option<RecoveryMode>,
   pub parallelism: Option<i32>,
   pub enable_statistics: Option<bool>,
 }
@@ -363,9 +353,6 @@ impl From<RocksDbStoreConfig> for RocksDbCFStoreConfig {
 
     let custom_db_and_cf_callback: Option<Arc<dyn Fn(&mut Tunable<RocksDbOptions>, &mut HashMap<String, Tunable<RocksDbOptions>>) + Send + Sync + 'static>> = 
       cfg.custom_options_default_cf_and_db.map(|user_fn| {
-          // user_fn is Arc<dyn Fn(&mut Tunable<Options>, &mut Tunable<Options>) + Send + Sync + 'static>
-          // The new closure captures user_fn (an Arc, which is 'static if T is 'static).
-          // The closure itself will be 'static because it only captures an Arc.
           let new_closure = move |db_opts: &mut Tunable<RocksDbOptions>, cf_opts_map: &mut HashMap<String, Tunable<RocksDbOptions>>| {
               if let Some(default_cf_opts) = cf_opts_map.get_mut(rocksdb::DEFAULT_COLUMN_FAMILY_NAME) {
                   user_fn(db_opts, default_cf_opts);
@@ -373,7 +360,6 @@ impl From<RocksDbStoreConfig> for RocksDbCFStoreConfig {
                   log::warn!("Default CF options not found in map during custom_options_default_cf_and_db translation. Custom options for default CF may not be applied.");
               }
           };
-          // Explicitly cast to the full trait object type including 'static for the Fn
           Arc::new(new_closure) as Arc<dyn Fn(&mut Tunable<RocksDbOptions>, &mut HashMap<String, Tunable<RocksDbOptions>>) + Send + Sync + 'static>
       });
     

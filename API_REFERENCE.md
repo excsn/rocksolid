@@ -99,7 +99,7 @@ This document provides a detailed API reference for the `rocksolid` library.
 *   `pub fn flush_cf(&self, cf_name: &str) -> rocksolid::error::StoreResult<()>`
 *   `pub fn flush_all_cfs(&self) -> rocksolid::error::StoreResult<()>`
 *   *(Implements `rocksolid::cf_store::CFOperations` for committed reads/writes.)*
-*   *(Note: the pessimistic `RocksDbCFTxnStore` has no flush methods — rust-rocksdb 0.24 does not expose flush APIs on `TransactionDB`.)*
+*   *(Note: RockSolid does not currently surface flush on the pessimistic `RocksDbCFTxnStore`. `rust-rocksdb` 0.51 does expose `flush`, `flush_opt`, `flush_cf`, `flush_cf_opt`, `flush_cfs_opt` and `flush_wal` on `TransactionDB`, so reach them via `db_txn_raw()`.)*
 
 **`rocksolid::tx::optimistic_tx_store::RocksDbOptimisticTxnStore`**
 *Convenience wrapper for **optimistic** transactional default CF operations.*
@@ -431,7 +431,7 @@ This document provides a detailed API reference for the `rocksolid` library.
 ## 6. Transaction API
 
 **Type Alias `rocksolid::tx::Tx<'a>`** (for `rocksdb::Transaction<'a, rocksdb::TransactionDB>`)
-*   Key `rocksdb::Transaction` methods: `commit()`, `rollback()`, `put(key, value)`, `get(key)`, `delete(key)`, `iterator_cf()`, etc. (refer to `rust-rocksdb` docs for full list).
+*   Key `rocksdb::Transaction` methods: `commit()`, `rollback()`, `put(key, value)`, `get(key)`, `delete(key)`, `iterator_cf()`, etc. (refer to the [`rust-rocksdb` docs](https://docs.rs/rust-rocksdb/0.51.0/rust_rocksdb/) for the full list).
 
 **Struct `rocksolid::tx::context::TransactionContext<'store>`**
 *   `(crate) fn new(store: &'store rocksolid::tx::cf_tx_store::RocksDbCFTxnStore, write_options: Option<rocksdb::WriteOptions>) -> Self`

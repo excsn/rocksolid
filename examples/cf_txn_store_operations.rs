@@ -40,8 +40,6 @@ fn main() -> StoreResult<()> {
   );
   cf_configs.insert(rocksdb::DEFAULT_COLUMN_FAMILY_NAME.to_string(), CFTxConfig::default());
 
-  // --- UPDATED Configuration ---
-  // Use the new unified config struct
   let config = RocksDbTransactionalStoreConfig {
     path: db_path.to_str().unwrap().to_string(),
     create_if_missing: true,
@@ -67,8 +65,6 @@ fn main() -> StoreResult<()> {
 
   println!("\nAttempting successful multi-CF transaction...");
   let result: StoreResult<String> = store.execute_transaction(None, |txn| {
-    // NOTE: Assumes `get_in_txn` and `put_in_txn_cf` exist as methods on RocksDbCFTxnStore.
-    // If they were moved to standalone helpers, these calls would be `rocksolid::tx::get_in_txn(...)` etc.
     let current_item: Option<TransactionalItem> = store.get_in_txn(txn, CF_MAIN, &item_id)?;
 
     let new_version = current_item.as_ref().map_or(1, |i| i.version + 1);

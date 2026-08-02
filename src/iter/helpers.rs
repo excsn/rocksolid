@@ -67,11 +67,9 @@ where
 
     let base_rocksdb_iter: Box<dyn SeekableRows + 'iter_lt> =
       if use_optimized_prefix_iterator {
-        // Use the factory closure provided by the caller for prefix iteration
         let prefix_bytes = ser_prefix_bytes.as_ref().unwrap(); // Safe due to check
         (self.prefix_factory)(prefix_bytes)?
       } else {
-        // Use the factory closure for general iteration
         let iteration_direction = if self.config.reverse {
           rocksdb::Direction::Reverse
         } else {
@@ -90,7 +88,6 @@ where
         (self.general_factory)(rocksdb_iterator_mode)?
       };
 
-    // Centralized control function logic
     let mut effective_control = self.config.control.take();
     if let Some(p_bytes_captured) = ser_prefix_bytes {
       let prefix_enforcement_control = Box::new(move |key_bytes: &[u8], _value_bytes: &[u8], _idx: usize| {
@@ -118,7 +115,6 @@ where
       }
     }
 
-    // Centralized result processing logic
     match self.config.mode {
       IterationMode::Deserialize(deserializer_fn) => {
         let iter = ControlledIter {

@@ -158,7 +158,6 @@ where
               }
             }
           }
-          // Apply deserializer
           let deserialized_item = (self.deserializer)(&key_bytes, &val_bytes);
           self.items_kept_count += 1;
           return Some(deserialized_item);

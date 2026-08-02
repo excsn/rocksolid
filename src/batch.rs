@@ -186,12 +186,11 @@ impl<'a> BatchWriter<'a> {
   /// Consumes the `BatchWriter`.
   pub fn commit(mut self) -> StoreResult<()> {
     self.check_not_committed()?;
-    // Safely take ownership of the WriteBatch from ManuallyDrop
     let batch_to_commit = unsafe { ManuallyDrop::take(&mut self.batch) };
     self
       .store
       .db_raw()
-      .write(batch_to_commit)
+      .write(&batch_to_commit)
       .map_err(StoreError::RocksDb)?;
     self.committed_or_discarded = true;
     Ok(())
@@ -200,11 +199,8 @@ impl<'a> BatchWriter<'a> {
   /// Explicitly discards the batch without committing any operations.
   /// Consumes the `BatchWriter`.
   pub fn discard(mut self) {
-    // No need to check_not_committed, discard is always safe.
-    // We still need to take ownership to ensure Drop doesn't try to log for it.
     let _batch_to_discard = unsafe { ManuallyDrop::take(&mut self.batch) };
     self.committed_or_discarded = true;
-    // The taken batch will be dropped here.
   }
 }
 
@@ -373,7 +369,7 @@ impl<'a> MultiCfBatchWriter<'a> {
     self
       .store
       .db_raw()
-      .write(batch_to_commit)
+      .write(&batch_to_commit)
       .map_err(StoreError::RocksDb)?;
     self.committed_or_discarded = true;
     Ok(())

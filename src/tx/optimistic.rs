@@ -11,7 +11,6 @@ use crate::tx::cf_optimistic_tx_store::RocksDbCFOptimisticTxnStore;
 use crate::tx::policies::FixedRetry;
 use rocksdb::{OptimisticTransactionDB, OptimisticTransactionOptions, Transaction, WriteOptions};
 
-// --- Trait Definitions ---
 
 /// A policy that defines the retry strategy for a transaction.
 ///
@@ -27,7 +26,6 @@ pub trait RetryPolicy {
   fn should_retry(&self, error: &StoreError, attempt: usize) -> StoreResult<()>;
 }
 
-// --- The Builder ---
 pub struct OptimisticTransactionBuilder<'store, RTP> {
   store: &'store RocksDbCFOptimisticTxnStore,
   retry_policy: RTP,
@@ -58,7 +56,6 @@ impl<'store, RTP: RetryPolicy + Clone> OptimisticTransactionBuilder<'store, RTP>
     F: FnMut(&Transaction<'_, OptimisticTransactionDB>) -> StoreResult<R>,
   {
     for i in 0.. {
-      // Create a new transaction for each attempt.
       let write_opts = WriteOptions::new();
       let mut opt_txn_opts = OptimisticTransactionOptions::new();
       opt_txn_opts.set_snapshot(true); // Enable conflict detection
@@ -66,22 +63,16 @@ impl<'store, RTP: RetryPolicy + Clone> OptimisticTransactionBuilder<'store, RTP>
       let db = self.store.db_raw();
       let txn = db.transaction_opt(&write_opts, &opt_txn_opts);
 
-      // Execute the user's logic within the transaction context.
       match operation(&txn) {
         Ok(result) => {
-          // Attempt to commit. This is where the conflict check happens.
           match txn.commit() {
-            Ok(_) => return Ok(result), // Success!
+            Ok(_) => return Ok(result),
             Err(e) => {
-              // A DB error occurred (likely a conflict). Ask the policy if we should retry.
               self.retry_policy.should_retry(&StoreError::RocksDb(e), i + 1)?;
-              // If should_retry returns Ok, the loop continues for another attempt.
             }
           }
         }
         Err(e) => {
-          // The user's closure returned an error. This is a business logic failure.
-          // Do not retry. The transaction will be rolled back automatically on drop.
           return Err(e);
         }
       }
@@ -89,12 +80,10 @@ impl<'store, RTP: RetryPolicy + Clone> OptimisticTransactionBuilder<'store, RTP>
     unreachable!();
   }
 
-  // REWRITE of execute_unisolated
   pub fn execute_unisolated<F, R>(&self, mut operation: F) -> StoreResult<R>
   where
     F: FnMut(&Transaction<'_, OptimisticTransactionDB>) -> StoreResult<R>,
   {
-    // The logic is almost identical, just with set_snapshot(false)
     for i in 0.. {
       let write_opts = WriteOptions::new();
       let mut opt_txn_opts = OptimisticTransactionOptions::new();

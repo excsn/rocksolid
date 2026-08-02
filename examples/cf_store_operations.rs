@@ -1,6 +1,7 @@
 use rocksdb::Direction;
 use rocksolid::cf_store::{CFOperations, RocksDbCFStore};
 use rocksolid::config::{BaseCfConfig, RocksDbCFStoreConfig};
+use rocksolid::iter::{IterConfig, IterationResult};
 use rocksolid::tuner::TuningProfile;
 use rocksolid::types::IterationControlDecision;
 use rocksolid::StoreResult;
@@ -85,19 +86,19 @@ fn main() -> StoreResult<()> {
   let item_a2 = AppData { id: "a2".into(), value: 150, description: "Another item in CF A (batch)".into()};
 
   // Batch for DATA_CF_A
-  let mut writer_a = store.batch_writer(DATA_CF_A); // Bound to DATA_CF_A
+  let mut writer_a = store.batch_writer(DATA_CF_A);
   writer_a.set(&item_a2.id, &item_a2)?;
   writer_a.commit()?;
   println!("Batch for {} committed.", DATA_CF_A);
 
   // Batch for DATA_CF_B
-  let mut writer_b = store.batch_writer(DATA_CF_B); // Bound to DATA_CF_B
+  let mut writer_b = store.batch_writer(DATA_CF_B);
   writer_b.delete(&item_b1.id)?; // item_b1.id was "b1"
   writer_b.commit()?;
   println!("Batch for {} committed.", DATA_CF_B);
 
   // Batch for Default CF
-  let mut writer_default = store.batch_writer(DEFAULT_CF); // Bound to DEFAULT_CF
+  let mut writer_default = store.batch_writer(DEFAULT_CF);
   writer_default.set_raw("raw_batch_key", b"raw_payload")?;
   writer_default.commit()?;
   println!("Batch for Default CF committed.");
@@ -118,11 +119,9 @@ fn main() -> StoreResult<()> {
   let item_b2 = AppData { id: "b2".into(), value: 275, description: "Item B in multi-batch".into() };
   let default_key_multi = "default_multi";
 
-  // Obtain a writer (e.g., for default CF, but its binding is less relevant when using raw_batch_mut for other CFs)
   let mut multi_cf_writer = store.batch_writer(DEFAULT_CF);
   multi_cf_writer.set_raw(default_key_multi, b"payload_for_default_in_multi_batch")?;
 
-  // Now use its raw batch to add operations for other CFs
   {
       let raw_batch = multi_cf_writer.raw_batch_mut()?;
 
@@ -162,16 +161,21 @@ fn main() -> StoreResult<()> {
   assert!(prefixed_items.iter().any(|(k,_)| k == &item_a3.id));
 
 
-  println!("\nIterating all items in default CF (find_from):");
-  let start_key_default = "".to_string();
-  let all_default_items_from_iter: Vec<(String, Vec<u8>)> = store.find_from( // Iterate raw to get all
-    DEFAULT_CF,
-    start_key_default,
-    rocksdb::Direction::Forward,
-    |_k, _v, _idx| IterationControlDecision::Keep,
-  )?;
+  println!("\nIterating all items in default CF (raw iteration):");
+  let raw_config: IterConfig<'_, String, Vec<u8>, Vec<u8>> = IterConfig::new_raw(
+    DEFAULT_CF.to_string(),
+    None,
+    Some("".to_string()),
+    false,
+    Some(Box::new(|_k, _v, _idx| IterationControlDecision::Keep)),
+  );
+  let all_default_items_from_iter: Vec<(Vec<u8>, Vec<u8>)> = match store.iterate(raw_config)? {
+    IterationResult::RawItems(iter) => iter.collect::<Result<Vec<_>, _>>()?,
+    _ => unreachable!("new_raw yields RawItems"),
+  };
   println!("Default CF items found via iterator: {}", all_default_items_from_iter.len());
-  for (k, v_bytes) in &all_default_items_from_iter {
+  for (k_bytes, v_bytes) in &all_default_items_from_iter {
+    let k = String::from_utf8_lossy(k_bytes);
     // Try to deserialize as AppData, otherwise print as lossy string
     if let Ok(app_data_val) = rocksolid::deserialize_value::<AppData>(&v_bytes) {
         println!("  Default CF item (AppData): {} -> {:?}", k, app_data_val);

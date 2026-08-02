@@ -11,21 +11,19 @@ struct Item {
 
 fn main() -> StoreResult<()> {
   let temp_dir = tempdir().expect("Failed to create temp dir");
-  let db_path = temp_dir.path().join("basic_db_new"); // New path to avoid conflict
+  let db_path = temp_dir.path().join("basic_db_new");
   println!("Database path: {}", db_path.display());
 
   // --- Configuration (using RocksDbStoreConfig) ---
   let config = RocksDbStoreConfig {
     path: db_path.to_str().unwrap().to_string(),
     create_if_missing: true,
-    // Optional: configure default_cf_tuning_profile or default_cf_merge_operator
     ..Default::default()
   };
 
   // --- Open Store ---
-  // Use a block to ensure the store is dropped before attempting cleanup (if manual)
   {
-    let store = RocksDbStore::open(config.clone())?; // Pass config by value or clone if needed by destroy
+    let store = RocksDbStore::open(config.clone())?;
 
     // --- Basic Set/Get (implicitly on default CF) ---
     let item1 = Item {
@@ -79,8 +77,6 @@ fn main() -> StoreResult<()> {
     );
     assert_eq!(raw_val, Some(b"enabled".to_vec()));
 
-    // --- To use BatchWriter (even for default CF) with RocksDbStore ---
-    // You need to get the underlying RocksDbCFStore
     println!("\n--- Batch operation on default CF via cf_store() ---");
     let mut batch = store.batch_writer();
     let item_batch = Item {
@@ -95,12 +91,8 @@ fn main() -> StoreResult<()> {
     let retrieved_batch_item: Option<Item> = store.get(&item_batch_key)?;
     println!("Get after batch commit: {:?}", retrieved_batch_item);
     assert_eq!(retrieved_batch_item.as_ref(), Some(&item_batch));
-  } // Store is dropped here
+  }
 
-  // --- Cleanup (Optional but good for examples) ---
-  // RocksDbStore::destroy(&db_path, config)?; // Use the same config type
-  // println!("Destroyed database at: {}", db_path.display());
-  // temp_dir is cleaned up automatically when it goes out of scope
 
   Ok(())
 }

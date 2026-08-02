@@ -39,9 +39,6 @@ fn main() -> StoreResult<()> {
   // --- Batching for PRODUCTS_CF ---
   println!("\nBuilding batch for CF: '{}'", PRODUCTS_CF);
   // Get a BatchWriter bound to PRODUCTS_CF
-  // store.batch_writer(PRODUCTS_CF) now returns BatchWriter directly (not StoreResult)
-  // if we changed it as per the last discussion. If it still returns StoreResult:
-  // let mut products_writer = store.batch_writer(PRODUCTS_CF)?;
   let mut products_writer = store.batch_writer(PRODUCTS_CF);
 
   let product1 = Product {
@@ -127,31 +124,21 @@ fn main() -> StoreResult<()> {
   raw_example_writer.set("product:4", &product4)?; // Uses bound PRODUCTS_CF
 
   {
-    // raw_batch is the rocksdb::WriteBatch
-    let raw_batch = raw_example_writer.raw_batch_mut()?; // No expect here, it returns Result
+    let raw_batch = raw_example_writer.raw_batch_mut()?;
 
-    // If you want to operate on the BOUND CF (PRODUCTS_CF) using raw batch:
     let products_cf_handle = store.get_cf_handle(PRODUCTS_CF)?;
     let key_bytes_raw_named = rocksolid::serialization::serialize_key("raw:example_in_products_cf")?;
     raw_batch.put_cf(&products_cf_handle, key_bytes_raw_named, b"raw_payload_for_products_cf");
 
-    // If you wanted to operate on DEFAULT_CF here (breaks the model of CF-bound BatchWriter):
-    // This is possible but advised against if strict single-CF binding is desired from BatchWriter.
-    // For this example, we'll stick to the bound CF.
-    // let default_cf_handle = store.get_cf_handle(DEFAULT_CF)?;
-    // let key_bytes_raw_default = rocksolid::serialization::serialize_key("raw:example_default")?;
-    // raw_batch.put_cf(&default_cf_handle, key_bytes_raw_default, b"some_raw_payload_default_cf");
   }
   raw_example_writer.commit()?;
   println!("Raw access batch committed.");
 
   let p4: Option<Product> = store.get(PRODUCTS_CF, "product:4")?;
   let raw_ex_named = store.get_raw(PRODUCTS_CF, "raw:example_in_products_cf")?;
-  // let raw_ex_default = store.get_raw_cf(DEFAULT_CF, "raw:example_default")?; // If added above
 
   assert_eq!(p4, Some(product4));
   assert_eq!(raw_ex_named, Some(b"raw_payload_for_products_cf".to_vec()));
-  // assert_eq!(raw_ex_default, Some(b"some_raw_payload_default_cf".to_vec()));
 
   // --- If you need an ATOMIC batch across MULTIPLE CFs ---
   // You must use raw_batch_mut() on ONE BatchWriter, or construct a raw WriteBatch yourself.

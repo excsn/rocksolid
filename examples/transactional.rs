@@ -70,8 +70,6 @@ fn main() -> StoreResult<()> {
   let config = RocksDbTxnStoreConfig {
     path: db_path.to_str().unwrap().to_string(),
     create_if_missing: true,
-    // Optional: configure default_cf_tuning_profile or default_cf_merge_operator
-    // for the underlying default CF of the TransactionDB
     ..Default::default()
   };
 

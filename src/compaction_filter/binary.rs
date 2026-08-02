@@ -19,8 +19,6 @@ use std::sync::Arc;
 pub type BinaryCompactionFilterHandlerFn =
   Arc<dyn Fn(u32, &[u8], &[u8]) -> RocksDbDecision + Send + Sync + 'static>;
 
-// Global router for binary compaction filter handlers.
-// It uses a RadixMap for efficient prefix lookups on byte slices.
 static BINARY_COMPACTION_FILTER_ROUTER: Lazy<RwLock<RadixMap<BinaryCompactionFilterHandlerFn>>> =
   Lazy::new(|| RwLock::new(RadixMap::new()));
 
@@ -104,10 +102,8 @@ pub fn binary_router_fn(
   // get_longest_common_prefix is the efficient trie lookup.
   // It finds the entry whose key is the longest prefix of our `key_bytes`.
   if let Some((_prefix, handler)) = router_guard.get_longest_common_prefix(key_bytes) {
-    // A matching prefix was found. Execute the associated handler.
     return handler(level, key_bytes, value_bytes);
   }
 
-  // No prefix matched. Default to keeping the data.
   RocksDbDecision::Keep
 }

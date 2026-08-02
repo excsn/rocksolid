@@ -60,7 +60,6 @@ impl Clone for StoreError {
 
 pub type StoreResult<T> = Result<T, StoreError>;
 
-// --- 1. Define the Extension Trait ---
 pub trait StoreResultExt<T> {
   /// Maps a `StoreResult<T>` to `Result<Option<RVal>, StoreError>`.
   ///
@@ -83,7 +82,6 @@ pub trait StoreResultExt<T> {
     OkFunc: FnOnce(T) -> Vec<RVal>;
 }
 
-// --- 2. Implement the Extension Trait for StoreResult<T> ---
 impl<T> StoreResultExt<T> for StoreResult<T> {
   #[inline]
   fn map_to_option<OkFunc, RVal>(self, ok_fn: OkFunc) -> StoreResult<Option<RVal>>

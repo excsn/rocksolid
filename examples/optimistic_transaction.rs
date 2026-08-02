@@ -14,7 +14,6 @@ use tempfile::tempdir;
 struct Account {
   id: String,
   balance: i64,
-  // Add a version field for clarity in logs
   version: u64,
 }
 

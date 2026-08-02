@@ -23,14 +23,12 @@ struct Account {
   version: u64,
 }
 
-// Helper to set up a CF-aware store for these tests
 fn setup_opt_cf_store(test_name: &str) -> (TempDir, RocksDbCFOptimisticTxnStore) {
   setup_logging();
   let temp_dir = tempfile::tempdir().unwrap();
   let db_path = temp_dir.path().join(test_name);
 
   let mut cf_configs = HashMap::new();
-  // CFOptimisticTxnConfig is a simple wrapper, Default is sufficient
   cf_configs.insert(CF_ACCOUNTS.to_string(), Default::default());
   cf_configs.insert(CF_LOGS.to_string(), Default::default());
 
@@ -63,7 +61,6 @@ fn test_optimistic_cf_simple_commit() {
   let key2 = "log_key";
   let val2 = "Transaction started".to_string();
 
-  // Use the CF-aware methods on the transaction context object
   txn_context.put_cf(CF_ACCOUNTS, key1, &val1).unwrap();
   txn_context.put_cf(CF_LOGS, key2, &val2).unwrap();
   txn_context.commit().unwrap();
@@ -107,7 +104,6 @@ fn test_optimistic_cf_conflict_and_retry_with_builder() {
   let store = Arc::new(store);
   let key = "balance_acc";
 
-  // 1. Set initial value
   store
     .put(
       CF_ACCOUNTS,
@@ -120,7 +116,6 @@ fn test_optimistic_cf_conflict_and_retry_with_builder() {
     .unwrap();
   println!("Initial state: Account has $100 (v1)");
 
-  // 2. --- Simulate the race condition with the builder ---
   let store_clone = Arc::clone(&store);
   let handle = thread::spawn(move || {
     store_clone
@@ -141,7 +136,7 @@ fn test_optimistic_cf_conflict_and_retry_with_builder() {
           thread::sleep(Duration::from_millis(100));
         }
 
-        acc.balance -= 20; // The business logic: withdraw 20
+        acc.balance -= 20;
         acc.version += 1;
         txn.put_cf(&cf_handle, key, serialize_value(&acc)?)?;
         println!("[T1] Staged new balance: {} (v{})", acc.balance, acc.version);
@@ -149,20 +144,17 @@ fn test_optimistic_cf_conflict_and_retry_with_builder() {
       })
   });
 
-  // 3. The main thread creates the conflict while the other thread is paused.
   thread::sleep(Duration::from_millis(50));
   println!("[Main] Concurrent Tx (T2): Modifies and commits...");
   let mut concurrent_account: Account = store.get(CF_ACCOUNTS, key).unwrap().unwrap();
-  concurrent_account.balance += 10; // e.g., a $10 deposit
+  concurrent_account.balance += 10;
   concurrent_account.version += 1;
   store.put(CF_ACCOUNTS, key, &concurrent_account).unwrap();
   println!("[Main] Committed. Balance is now $110 (v2)");
 
-  // 4. Wait for the spawned thread to finish. The builder should handle the retry.
   let result = handle.join().unwrap();
   assert!(result.is_ok(), "Transaction should have succeeded after retry");
 
-  // 5. --- Verify the final state ---
   let final_account: Account = store.get(CF_ACCOUNTS, key).unwrap().unwrap();
   println!(
     "\nFinal state: Account has ${} (v{})",

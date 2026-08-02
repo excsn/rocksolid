@@ -18,15 +18,13 @@ use tempfile::TempDir;
 const DEFAULT_CF_NAME: &str = rocksdb::DEFAULT_COLUMN_FAMILY_NAME;
 const ITER_CF_NAME: &str = "iter_cf";
 
-// TestData struct from existing tests, can be reused or a new one for iteration tests
-#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq, Ord, PartialOrd)] // Added Ord, PartialOrd for sorting
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq, Ord, PartialOrd)]
 struct IterTestData {
   id: u32,
   data: String,
-  value_num: i32, // For ordering and distinction
+  value_num: i32,
 }
 
-// Helper to set up a store specifically for iteration tests
 fn setup_iter_test_store(test_name: &str) -> (TempDir, RocksDbCFStore, RocksDbCFStoreConfig) {
   setup_logging();
   let temp_dir = TempDir::new().unwrap();
@@ -47,7 +45,6 @@ fn setup_iter_test_store(test_name: &str) -> (TempDir, RocksDbCFStore, RocksDbCF
   (temp_dir, store, config)
 }
 
-// Helper to populate data for iteration tests
 fn populate_iter_data(store: &RocksDbCFStore) -> StoreResult<BTreeMap<String, IterTestData>> {
   let mut expected_data = BTreeMap::new(); // Use BTreeMap for ordered comparison
 
@@ -142,7 +139,7 @@ fn test_iter_deserialize_full_scan_reverse() -> StoreResult<()> {
   if let IterationResult::DeserializedItems(iter) = store.iterate::<String, String, IterTestData>(iter_config)? {
     let results: Vec<(String, IterTestData)> = iter.map(Result::unwrap).collect();
     let mut expected_vec: Vec<(String, IterTestData)> = expected_data.into_iter().collect();
-    expected_vec.reverse(); // Expected in reverse order
+    expected_vec.reverse();
     assert_eq!(results, expected_vec);
   } else {
     panic!("Expected DeserializedItems");
@@ -169,7 +166,7 @@ fn test_iter_deserialize_with_prefix_forward() -> StoreResult<()> {
     let results: Vec<(String, IterTestData)> = iter.map(Result::unwrap).collect();
     let expected_vec: Vec<(String, IterTestData)> =
       all_data.into_iter().filter(|(k, _)| k.starts_with(&prefix)).collect();
-    assert_eq!(results.len(), 2); // "key_b_01", "key_b_02"
+    assert_eq!(results.len(), 2);
     assert_eq!(results, expected_vec);
   } else {
     panic!("Expected DeserializedItems");
@@ -278,7 +275,7 @@ fn test_iter_deserialize_with_control_stop() -> StoreResult<()> {
 #[test]
 fn test_iter_raw_mode() -> StoreResult<()> {
   let (_temp_dir, store, _config) = setup_iter_test_store("iter_raw_mode");
-  populate_iter_data(&store)?; // Populate with IterTestData
+  populate_iter_data(&store)?;
 
   // We'll iterate raw, so SerKey for prefix/start will be String, OutK/OutV for results are Vec<u8>
   let prefix_raw = "key_c_".to_string();
@@ -316,12 +313,11 @@ fn test_iter_control_only_mode() -> StoreResult<()> {
   let (_temp_dir, store, _config) = setup_iter_test_store("iter_control_only");
   populate_iter_data(&store)?;
 
-  // MODIFIED: Wrap control_calls in Arc<Mutex<>>
   let control_calls_shared = Arc::new(Mutex::new(0usize));
 
-  let control_calls_clone = Arc::clone(&control_calls_shared); // Clone Arc for the closure
+  let control_calls_clone = Arc::clone(&control_calls_shared);
   let control_fn = Box::new(move |_k: &[u8], _v: &[u8], _idx: usize| {
-    let mut calls = control_calls_clone.lock(); // Lock mutex to access/modify
+    let mut calls = control_calls_clone.lock();
     *calls += 1;
     if *calls >= 3 {
       IterationControlDecision::Stop
@@ -334,7 +330,6 @@ fn test_iter_control_only_mode() -> StoreResult<()> {
 
   match store.iterate::<String, (), ()>(iter_config)? {
     IterationResult::EffectCompleted => {
-      // MODIFIED: Assert against the shared counter's value
       let final_calls = *control_calls_shared.lock();
       assert_eq!(
         final_calls, 3,

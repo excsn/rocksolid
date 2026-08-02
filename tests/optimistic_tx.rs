@@ -16,7 +16,6 @@ struct Account {
   version: u64,
 }
 
-// Helper to set up a store for these tests
 fn setup_opt_store(test_name: &str) -> (TempDir, RocksDbOptimisticTxnStore) {
   setup_logging();
   let temp_dir = tempfile::tempdir().unwrap();
@@ -42,7 +41,6 @@ fn test_optimistic_store_open_and_crud() {
     version: 1,
   };
 
-  // Test committed put/get
   store.put(key, &val).unwrap();
   let retrieved: Option<Account> = store.get(key).unwrap();
   assert_eq!(retrieved, Some(val));
@@ -107,7 +105,6 @@ fn test_optimistic_drop_safety() {
         },
       )
       .unwrap();
-    // Drop txn_context without commit or rollback
   }
 
   let retrieved: Option<Account> = store.get(key).unwrap();
@@ -122,7 +119,6 @@ fn test_optimistic_conflict_and_retry() {
   let (_temp_dir, store) = setup_opt_store("opt_conflict_retry");
   let key = "counter";
 
-  // 1. Set initial value
   store
     .put(
       key,
@@ -133,46 +129,41 @@ fn test_optimistic_conflict_and_retry() {
     )
     .unwrap();
 
-  // 2. Start the retry loop
   let max_retries = 5;
   let mut success = false;
   for i in 0..max_retries {
     println!("Retry attempt #{}", i);
     let mut txn_context = store.transaction_context();
 
-    // 3. Read the value inside the transaction
     let mut account: Account = txn_context.get(key).unwrap().unwrap();
 
-    // 4. On the first attempt, simulate a concurrent write
     if i == 0 {
       println!("Simulating concurrent write...");
       store
         .put(
           key,
           &Account {
-            balance: 20, // Value is changed from 10 to 20
+            balance: 20,
             version: 2,
           },
         )
         .unwrap();
     }
 
-    // 5. Perform business logic
     account.balance += 5;
     account.version += 1;
     txn_context.set(key, &account).unwrap();
 
-    // 6. Attempt to commit and handle conflict
     match txn_context.commit() {
       Ok(()) => {
         println!("Commit successful on attempt #{}", i);
         success = true;
-        break; // Success!
+        break;
       }
       Err(StoreError::RocksDb(e)) if e.kind() == ErrorKind::Busy || e.kind() == ErrorKind::TryAgain => {
         println!("Conflict detected as expected!");
-        thread::sleep(Duration::from_millis(20)); // Backoff
-        continue; // Retry
+        thread::sleep(Duration::from_millis(20));
+        continue;
       }
       Err(e) => {
         panic!("Received unexpected error on commit: {}", e);
@@ -182,7 +173,6 @@ fn test_optimistic_conflict_and_retry() {
 
   assert!(success, "Transaction did not succeed after retries");
 
-  // 7. Verify the final state
   let final_account: Account = store.get(key).unwrap().unwrap();
 
   // The concurrent write changed balance to 20 (v2).

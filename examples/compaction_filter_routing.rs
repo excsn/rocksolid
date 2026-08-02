@@ -21,9 +21,9 @@ fn current_time_secs() -> u64 {
 
 // --- Compaction Filter Route Handlers ---
 
-// 1. Handler to remove items marked as "temporary:"
+// 1. Handler to remove items marked as "/temporary/"
 fn temporary_data_remover(_level: u32, key_bytes: &[u8], _value_bytes: &[u8], _params: &Params) -> RocksDbDecision {
-  if key_bytes.starts_with(b"temporary:") {
+  if key_bytes.starts_with(b"/temporary/") {
     println!(
       "[Filter] Removing temporary key: {}",
       String::from_utf8_lossy(key_bytes)
@@ -100,11 +100,11 @@ fn main() -> StoreResult<()> {
   let mut router_builder_app_data = CompactionFilterRouterBuilder::new();
   router_builder_app_data.operator_name("AppDataFilterRouter");
   router_builder_app_data.add_route(
-    "/*any", // Catch-all for this CF, specific logic in handler
+    "/{*any}", // Catch-all for this CF, specific logic in handler
     Arc::new(temporary_data_remover),
   )?;
   router_builder_app_data.add_route(
-    "/config/:setting_name", // More specific route
+    "/config/{setting_name}", // More specific route
     Arc::new(config_value_migrator),
   )?;
   let app_data_filter_config = router_builder_app_data.build()?;
@@ -112,7 +112,7 @@ fn main() -> StoreResult<()> {
   let mut router_builder_cache = CompactionFilterRouterBuilder::new();
   router_builder_cache.operator_name("CacheExpiryFilterRouter");
   router_builder_cache.add_route(
-    "/cache_item/*id", // Route for all cache items
+    "/cache_item/{*id}", // Route for all cache items
     Arc::new(cache_item_expirer),
   )?;
   let cache_filter_config = router_builder_cache.build()?;
@@ -152,7 +152,7 @@ fn main() -> StoreResult<()> {
   println!("RocksDbCFStore opened with compaction filters.");
 
   // Populate APP_DATA_CF
-  store.put(APP_DATA_CF, "temporary:session_xyz", &"some_session_data".to_string())?;
+  store.put(APP_DATA_CF, "/temporary/session_xyz", &"some_session_data".to_string())?;
   store.put(APP_DATA_CF, "permanent_user_data:user123", &"user_profile".to_string())?;
   store.put(APP_DATA_CF, "/config/old_setting", &"value_to_be_changed".to_string())?;
   store.put(APP_DATA_CF, "/config/new_setting", &"stable_value".to_string())?;
@@ -188,12 +188,12 @@ fn main() -> StoreResult<()> {
   println!("\n--- Verifying data after compaction ---");
 
   // APP_DATA_CF checks
-  let temp_session: Option<String> = store.get(APP_DATA_CF, "temporary:session_xyz")?;
+  let temp_session: Option<String> = store.get(APP_DATA_CF, "/temporary/session_xyz")?;
   assert!(
     temp_session.is_none(),
     "Temporary session data should be removed by filter."
   );
-  println!("Get 'temporary:session_xyz': {:?}", temp_session);
+  println!("Get '/temporary/session_xyz': {:?}", temp_session);
 
   let permanent_data: Option<String> = store.get(APP_DATA_CF, "permanent_user_data:user123")?;
   assert_eq!(
@@ -241,10 +241,6 @@ fn main() -> StoreResult<()> {
 
   println!("\nCompaction filter routing example finished successfully!");
 
-  // The TempDir will clean up the database directory when it goes out of scope.
-  // Optionally, explicitly destroy if needed for a specific test scenario (though not typical for examples).
-  // RocksDbCFStore::destroy(&db_path, store_config)?;
-  // println!("Destroyed database at: {}", db_path.display());
 
   Ok(())
 }

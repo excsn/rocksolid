@@ -1,12 +1,10 @@
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use std::fmt::Debug;
 
-// --- Re-export Merge Types ---
 pub use rocksdb::merge_operator::{MergeOperands, MergeOperandsIter};
 
 use crate::{deserialize_value, serialize_value, StoreError};
 
-// --- ValueWithExpiry ---
 
 #[derive(Debug, Clone, Deserialize)]
 pub struct ValueWithExpiry<Val> {
@@ -132,7 +130,6 @@ where
   }
 }
 
-// --- Iteration Control ---
 
 pub enum IterationControlDecision {
   Stop,
@@ -150,7 +147,6 @@ pub enum IterationControlDecision {
   SeekTo(Vec<u8>),
 }
 
-// --- Merge Operation Types ---
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[repr(u8)]

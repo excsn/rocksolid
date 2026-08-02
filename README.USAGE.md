@@ -603,8 +603,10 @@ block-based table options, …) are available on the per-CF `Tunable`s.
 
 Related: the stores expose flush conveniences (`flush_wal(sync)`, `flush_cf(name)`,
 `flush_all_cfs()` on CF-aware stores; `flush_wal(sync)` / `flush()` on default-CF
-wrappers). The pessimistic transactional stores are the exception — rust-rocksdb does not
-expose flush APIs on `TransactionDB`; use `db_txn_raw()` if you need raw access there.
+wrappers). The pessimistic transactional stores are the exception: RockSolid does not
+surface flush on them. `rust-rocksdb` 0.51 does expose `flush`, `flush_opt`, `flush_cf`,
+`flush_cf_opt`, `flush_cfs_opt` and `flush_wal` on `TransactionDB`, so reach them through
+`db_txn_raw()`.
 
 ### Comparators (`RockSolidComparatorOpt`)
 
@@ -843,12 +845,12 @@ Compaction filters allow custom logic to be applied to key-value pairs during Ro
 1.  **Define Filter Logic**:
     *   Implement `CompactionFilterRouteHandlerFn`:
         `Arc<dyn Fn(level: u32, key: &[u8], value: &[u8], params: &matchit::Params) -> rocksdb::compaction_filter::Decision + Send + Sync + 'static>`
-    *   The handler returns `rocksdb::compaction_filter::Decision` (`Keep`, `Remove`, `ChangeValue(Vec<u8>)`, `RemoveAndSkipUntil(Vec<u8>)`).
+    *   The handler returns `rocksdb::compaction_filter::Decision` (`Keep`, `Remove`, `Change(&'static [u8])`).
 2.  **Build Router Configuration**: Use `rocksolid::compaction_filter::CompactionFilterRouterBuilder`.
     *   `CompactionFilterRouterBuilder::new()`
     *   `.operator_name("MyCompactionRouter")`
-    *   `.add_route("/cache_entries/*", cache_expiry_filter_fn)?`
-    *   `.add_route("/logs/old/:year", old_log_archiver_fn)?`
+    *   `.add_route("/cache_entries/{*rest}", cache_expiry_filter_fn)?`
+    *   `.add_route("/logs/old/{year}", old_log_archiver_fn)?`
     *   `.build() -> StoreResult<RockSolidCompactionFilterRouterConfig>`
     *   ⚠️ **Router Warning**: Uses globally shared static routers. Ensure unique key patterns if using the same routed operator name across different CFs/DBs.
 3.  **Configure**:

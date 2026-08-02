@@ -19,7 +19,6 @@ use serde::{Serialize, de::DeserializeOwned};
 use std::hash::Hash;
 use std::{collections::HashMap, fmt::Debug, path::Path, sync::Arc};
 
-// --- Per-CF configuration, mirroring the pessimistic version ---
 #[derive(Clone, Debug, Default)]
 pub struct CFOptimisticTxnConfig {
   pub base_config: BaseCfConfig,
@@ -119,7 +118,6 @@ impl RocksDbCFOptimisticTxnStore {
       .collect();
     let path = cfg.path.clone();
 
-    // Convert the optimistic-specific config to the unified internal config
     let unified_config: RocksDbTransactionalStoreConfig = cfg.into();
 
     let db_arc = match internal::_open_db_internal(unified_config)? {

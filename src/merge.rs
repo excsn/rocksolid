@@ -27,7 +27,6 @@ pub type MergeRouteHandlerFn = fn(
 #[derive(Default)]
 pub struct MergeRouterBuilder {
   operator_name: Option<String>,
-  // Track if routes were added to ensure build isn't called trivially
   routes_added: bool,
 }
 
@@ -50,7 +49,6 @@ impl MergeRouterBuilder {
     route_pattern: &str,
     handler: MergeRouteHandlerFn,
   ) -> StoreResult<&mut Self> {
-    // Lock and modify the static router
     let mut router_guard = FULL_MERGE_ROUTER.write();
     router_guard.insert(route_pattern, handler).map_err(|e| {
       StoreError::InvalidConfiguration(format!(
@@ -58,7 +56,7 @@ impl MergeRouterBuilder {
         route_pattern, e
       ))
     })?;
-    drop(router_guard); // Release lock
+    drop(router_guard);
     self.routes_added = true;
     Ok(self)
   }
@@ -71,7 +69,6 @@ impl MergeRouterBuilder {
     route_pattern: &str,
     handler: MergeRouteHandlerFn,
   ) -> StoreResult<&mut Self> {
-    // Lock and modify the static router
     let mut router_guard = PARTIAL_MERGE_ROUTER.write();
     router_guard.insert(route_pattern, handler).map_err(|e| {
       StoreError::InvalidConfiguration(format!(
@@ -79,7 +76,7 @@ impl MergeRouterBuilder {
         route_pattern, e
       ))
     })?;
-    drop(router_guard); // Release lock
+    drop(router_guard);
     self.routes_added = true;
     Ok(self)
   }
@@ -115,10 +112,8 @@ impl MergeRouterBuilder {
       log::warn!("Building merge router config, but no routes were added via the builder. Using default merge behavior only.");
     }
 
-    // Return the config struct pointing to the static routing functions
     Ok(crate::config::MergeOperatorConfig {
       name: operator_name,
-      // Point to the static fn pointers that access the Lazy<Mutex<Router>>
       full_merge_fn: Some(router_full_merge_fn),
       partial_merge_fn: Some(router_partial_merge_fn),
     })
@@ -133,14 +128,12 @@ fn router_full_merge_fn(
 ) -> Option<Vec<u8>> {
   match String::from_utf8(key_bytes.to_vec()) {
     Ok(key_str) => {
-      // Lock the static router to perform lookup
       let router_guard = FULL_MERGE_ROUTER.read();
       if let Ok(match_result) = router_guard.at(&key_str) {
-        let handler = *match_result.value; // Get the fn pointer
+        let handler = *match_result.value;
         (handler)(key_bytes, existing_val_opt, operands, &match_result.params)
       } else {
-        // No route matched, apply default
-        drop(router_guard); // Release lock
+        drop(router_guard);
         default_full_merge(key_bytes, existing_val_opt, operands)
       }
     }
@@ -159,14 +152,12 @@ fn router_partial_merge_fn(
 ) -> Option<Vec<u8>> {
   match std::str::from_utf8(key_bytes) {
     Ok(key_str) => {
-      // Lock the static router to perform lookup
       let router_guard = PARTIAL_MERGE_ROUTER.read();
       if let Ok(match_result) = router_guard.at(key_str) {
-        let handler = *match_result.value; // Get the fn pointer
+        let handler = *match_result.value;
         (handler)(key_bytes, existing_val_opt, operands, &match_result.params)
       } else {
-        // No route matched, apply default
-        drop(router_guard); // Release lock
+        drop(router_guard);
         default_partial_merge(key_bytes, existing_val_opt, operands)
       }
     }

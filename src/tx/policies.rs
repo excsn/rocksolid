@@ -5,7 +5,6 @@ use crate::error::{StoreError, StoreResult};
 use std::thread;
 use std::time::Duration;
 
-// --- Default Retry Policies ---
 
 /// A `RetryPolicy` that retries a fixed number of times with a fixed backoff duration.
 #[derive(Debug, Clone)]
@@ -47,7 +46,6 @@ impl RetryPolicy for FixedRetry {
       return Ok(()); // Signal to retry.
     }
 
-    // It's not a RocksDB error (e.g., it might be Serialization), so fail immediately.
     Err(error.clone())
   }
 }
@@ -58,7 +56,6 @@ pub struct NoRetry;
 
 impl RetryPolicy for NoRetry {
   fn should_retry(&self, error: &StoreError, _attempt: usize) -> StoreResult<()> {
-    // Always fail on the first error.
     Err(error.clone())
   }
 }

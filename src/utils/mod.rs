@@ -45,10 +45,9 @@ pub fn migrate_db(
     src_config.path, dst_config.path
   );
 
-  let src_store = RocksDbCFStore::open(src_config.clone())?; // Clone for potential reuse in validation
-  let dst_store = RocksDbCFStore::open(dst_config.clone())?; // Clone for potential reuse
+  let src_store = RocksDbCFStore::open(src_config.clone())?;
+  let dst_store = RocksDbCFStore::open(dst_config.clone())?;
 
-  // Get the list of actual CFs present in the source database.
   // DB::list_cf can be used, but requires only DB options.
   // We need to construct minimal DB options for list_cf.
   let temp_db_opts_for_list_cf = {
@@ -56,8 +55,6 @@ pub fn migrate_db(
     if let Some(p) = src_config.parallelism {
       opts.increase_parallelism(p);
     }
-    // Add other relevant DB-only options if necessary for list_cf to succeed,
-    // like env, but typically default is fine.
     opts
   };
   let src_cf_names = DB::list_cf(&temp_db_opts_for_list_cf, &src_config.path)
@@ -68,7 +65,6 @@ pub fn migrate_db(
   info!("Source DB at '{}' contains CFs: {:?}", src_config.path, src_cf_names);
 
   for cf_name in &src_cf_names {
-    // Check if the destination is configured to open this CF. If not, skip.
     if !dst_config.column_families_to_open.contains(cf_name) {
       warn!(
         "Source CF '{}' is not in destination config's 'column_families_to_open'. Skipping migration for this CF.",
@@ -80,7 +76,6 @@ pub fn migrate_db(
     info!("Migrating Column Family: '{}'", cf_name);
     let mut migrated_records_count_cf = 0;
 
-    // Iterate over the source CF.
     let db_raw = src_store.db_raw();
     let raw_kvs_iterator = {
       let read_opts = ReadOptions::default();
@@ -88,7 +83,6 @@ pub fn migrate_db(
       if cf_name == rocksdb::DEFAULT_COLUMN_FAMILY_NAME {
         db_raw.iterator_opt(IteratorMode::Start, read_opts)
       } else {
-        // src_store.get_cf_handle() returns Arc<BoundColumnFamily>
         let handle = src_store.get_cf_handle(cf_name)?;
         db_raw.iterator_cf_opt(&handle, read_opts, IteratorMode::Start)
       }
@@ -97,7 +91,6 @@ pub fn migrate_db(
     for result in raw_kvs_iterator {
       match result {
         Ok((key_bytes, value_bytes)) => {
-          // Use put_raw_cf on the destination store
           dst_store.put_raw(cf_name, key_bytes.as_ref(), value_bytes.as_ref())?;
           migrated_records_count_cf += 1;
         }
@@ -110,7 +103,6 @@ pub fn migrate_db(
     info!("Migrated {} records for CF '{}'", migrated_records_count_cf, cf_name);
   }
 
-  // --- CF-Aware Validation (Optional) ---
   if validate {
     info!("Starting CF-aware validation...");
     for cf_name in &src_cf_names {
@@ -194,10 +186,9 @@ pub fn backup_db(backup_path: &Path, cfg_to_open_db: RocksDbCFStoreConfig) -> St
   let store = RocksDbCFStore::open(cfg_to_open_db)?;
 
   let db_raw = store.db_raw();
-  let checkpoint = Checkpoint::new(&db_raw) // db_raw() gives Arc<DB>
+  let checkpoint = Checkpoint::new(&db_raw)
     .map_err(StoreError::RocksDb)?;
 
-  // Ensure backup directory exists. Checkpoint::create_checkpoint expects the target dir to exist.
   if !backup_path.exists() {
     std::fs::create_dir_all(backup_path).map_err(|e| StoreError::Io(e))?;
     info!("Created backup checkpoint directory: {}", backup_path.display());

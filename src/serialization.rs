@@ -6,7 +6,6 @@ use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use std::fmt::Debug;
 use std::hash::Hash;
 
-// --- Key Serialization (bytevec) ---
 
 #[inline]
 pub fn serialize_key<Key>(key: Key) -> StoreResult<Vec<u8>>
@@ -24,7 +23,6 @@ where
   Key::decode::<u8>(bytes).map_err(|e| StoreError::KeyDecoding(e.to_string()))
 }
 
-// --- Value Serialization (MessagePack) ---
 
 #[inline]
 pub fn serialize_value<Val>(val: &Val) -> StoreResult<Vec<u8>>
@@ -49,7 +47,6 @@ where
   }
 }
 
-// --- Combined Deserialization ---
 
 #[inline]
 pub fn deserialize_kv<Key, Val>(

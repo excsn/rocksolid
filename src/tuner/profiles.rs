@@ -27,7 +27,6 @@ pub enum IoCapLevel {
 #[derive(Debug, Clone)]
 pub struct IoCapOpts {
   pub enable_auto_io_cap: bool,
-  // Overrides per profile default fraction if set
   pub io_cap_fraction: Option<f64>,
   pub io_cap_level: IoCapLevel,
 }
@@ -164,18 +163,15 @@ impl PatternTuner for TuningProfile {
     db_opts.tune_set_enable_write_thread_adaptive_yield(true);
 
     if self.enable_auto_io_cap() {
-      // derive base MB and default fraction
       let (base_mb, default_frac) = self.io_cap_base_and_fraction();
       let frac = default_frac;
 
-      // compute rate in MB/s, enforce minimum
       let mut rate_mb = base_mb * frac;
       if rate_mb < 16.0 {
         rate_mb = 16.0;
       }
       let bytes_per_sec = (rate_mb as i64).saturating_mul(1024 * 1024);
 
-      // derive refill and fairness from level
       let (refill_us, fairness) = TuningProfile::map_level_to_params(self.io_cap_level());
 
       db_opts.tune_set_rate_limiter(bytes_per_sec, refill_us, fairness);
@@ -236,7 +232,7 @@ impl PatternTuner for TuningProfile {
         let bg_threads = (*db_background_threads).max(1);
         db_opts.tune_set_increase_parallelism(bg_threads);
         db_opts.tune_set_max_background_jobs(bg_threads.max(1));
-        db_opts.tune_set_bytes_per_sync(1024 * 1024); // Sync WAL every 1MB
+        db_opts.tune_set_bytes_per_sync(1024 * 1024);
       }
       _ => { /* Common DB opts apply for other profiles */ }
     }
@@ -287,7 +283,7 @@ impl PatternTuner for TuningProfile {
         ..
       } => {
         // WriteBufferManager is set at DB level; CF write_buffer_size acts as a per-CF cap.
-        cf_options.tune_set_write_buffer_size((4 * 1024 * 1024).max(1024 * 1024)); // e.g., 4MB, min 1MB
+        cf_options.tune_set_write_buffer_size((4 * 1024 * 1024).max(1024 * 1024));
         cf_options.tune_set_max_write_buffer_number(2);
 
         if *enable_light_compression {

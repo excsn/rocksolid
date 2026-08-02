@@ -2,7 +2,6 @@ use std::sync::Arc;
 
 use rocksolid::tx::{
   optimistic_tx_store::{RocksDbOptimisticTxnStore, RocksDbOptimisticTxnStoreConfig},
-  // We no longer need the context directly if we use the builder
 };
 use rocksolid::{StoreError, StoreResult, store::DefaultCFOperations};
 use serde::{Deserialize, Serialize};
@@ -15,7 +14,6 @@ struct Balance {
   version: u64,
 }
 
-// NOTE: The `transfer_funds` function is now part of the closure passed to the builder.
 
 fn main() -> StoreResult<()> {
   let temp_dir = tempdir().expect("Failed to create temp dir");

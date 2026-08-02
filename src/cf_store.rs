@@ -5,7 +5,7 @@ use crate::deserialize_kv_expiry;
 use crate::error::{StoreError, StoreResult};
 use crate::iter::helpers::{GeneralFactory, IterationHelper, PrefixFactory};
 use crate::iter::seekable::SeekableRows;
-use crate::iter::{ControlledIter, IterConfig, IterationMode, IterationResult};
+use crate::iter::{IterConfig, IterationResult};
 use crate::serialization::{deserialize_kv, deserialize_value, serialize_key, serialize_value};
 use crate::tuner::{PatternTuner, Tunable};
 use crate::types::{IterationControlDecision, MergeValue, ValueWithExpiry};
@@ -182,14 +182,12 @@ impl RocksDbCFStore {
       cfg.column_families_to_open
     );
 
-    // 1. Initialize Tunable<RocksDbOptions> for DB-wide options.
     let mut db_opts_tunable = Tunable::new(RocksDbOptions::default());
     db_opts_tunable.inner.create_if_missing(cfg.create_if_missing);
     db_opts_tunable
       .inner
       .create_missing_column_families(cfg.create_if_missing);
 
-    // 2. Apply DB-wide "hard settings" from `cfg` to `db_opts_tunable` (locking them).
     if let Some(p) = cfg.parallelism {
       db_opts_tunable.set_increase_parallelism(p);
     }
@@ -209,25 +207,18 @@ impl RocksDbCFStore {
       }
     }
 
-    // 3. If `cfg.db_tuning_profile` exists, apply it.
     if let Some(profile) = &cfg.db_tuning_profile {
       profile.tune_db_opts(&cfg.path, &mut db_opts_tunable);
     }
 
-    // 4. Initialize `cf_options_map_tunable: HashMap<String, Tunable<RocksDbOptions>>`.
-    //    Ensure "default" is implicitly considered if not in column_families_to_open but present in cf_configs.
-    //    The `column_families_to_open` list dictates what CFs are actually passed to DB::open_cf_descriptors.
     let mut cf_options_map_tunable: HashMap<String, Tunable<RocksDbOptions>> = HashMap::new();
 
-    // Ensure all CFs listed in `column_families_to_open` have a Tunable<Options> entry.
-    // Also, ensure "default" CF is present if it's in column_families_to_open.
     let cfs_to_actually_open = cfg.column_families_to_open.clone();
 
     for cf_name_str in &cfs_to_actually_open {
       let mut current_cf_tunable = Tunable::new(RocksDbOptions::default());
       let cf_config_for_this_cf = cfg.column_family_configs.get(cf_name_str);
 
-      // Determine effective profile: CF-specific or fallback to DB-wide.
       let effective_profile = cf_config_for_this_cf
         .and_then(|c| c.tuning_profile.as_ref())
         .or_else(|| cfg.db_tuning_profile.as_ref());
@@ -238,33 +229,25 @@ impl RocksDbCFStore {
       cf_options_map_tunable.insert(cf_name_str.clone(), current_cf_tunable);
     }
 
-    // Ensure there's a Tunable<Options> for default CF if it's going to be opened,
-    // even if no specific CfConfig was provided for it.
     if cfs_to_actually_open.contains(&rocksdb::DEFAULT_COLUMN_FAMILY_NAME.to_string())
       && !cf_options_map_tunable.contains_key(rocksdb::DEFAULT_COLUMN_FAMILY_NAME)
     {
       let mut default_cf_tunable = Tunable::new(RocksDbOptions::default());
       if let Some(profile) = &cfg.db_tuning_profile {
-        // Fallback to DB profile for default if no specific
         profile.tune_cf_opts(rocksdb::DEFAULT_COLUMN_FAMILY_NAME, &mut default_cf_tunable);
       }
       cf_options_map_tunable.insert(rocksdb::DEFAULT_COLUMN_FAMILY_NAME.to_string(), default_cf_tunable);
     }
 
-    // 5. If `cfg.custom_options_db_and_cf` exists, call it.
-    //    This step now happens *before* unwrapping Tunables, so it can use set_ or tune_ methods.
     if let Some(custom_fn) = &cfg.custom_options_db_and_cf {
       custom_fn(&mut db_opts_tunable, &mut cf_options_map_tunable);
     }
 
-    // 6. Unwrap Tunables to get raw RocksDbOptions.
     let raw_db_opts = db_opts_tunable.into_inner();
     let mut raw_cf_options_map: HashMap<String, RocksDbOptions> = cf_options_map_tunable
       .into_iter()
       .map(|(name, tunable_opts)| (name, tunable_opts.into_inner()))
       .collect();
-    // 7. Iterate `cfg.column_family_configs` to apply merge operators to the raw options.
-    //    This must happen *after* profiles and custom_options might have configured other things.
     for (cf_name, cf_specific_config) in &cfg.column_family_configs {
       if let Some(opts_to_modify) = raw_cf_options_map.get_mut(cf_name) {
         if let Some(merge_op_config) = &cf_specific_config.merge_operator {
@@ -276,7 +259,6 @@ impl RocksDbCFStore {
           log::debug!("Applied merge operator '{}' to CF '{}'", merge_op_config.name, cf_name);
         }
 
-        // Apply Comparator by calling the method on the enum instance if Some
         if let Some(comparator_choice) = &cf_specific_config.comparator {
           comparator_choice.apply_to_opts(cf_name, opts_to_modify);
         } else {
@@ -286,16 +268,11 @@ impl RocksDbCFStore {
           );
         }
 
-        // --- START: Apply Compaction Filter Router ---
         if let Some(filter_router_config) = &cf_specific_config.compaction_filter_router {
-          // The `filter_router_config.filter_fn_ptr` is the `router_compaction_filter_fn`.
-          // RocksDB's set_compaction_filter expects a Box<dyn Fn...>.
-          // We need to create a closure that calls our fn pointer, then Box that closure.
           let actual_router_fn_ptr = filter_router_config.filter_fn_ptr;
 
           let boxed_router_callback = Box::new(
             move |level: u32, key: &[u8], value: &[u8]| -> rocksdb::compaction_filter::Decision {
-              // Call the actual router function via its pointer
               actual_router_fn_ptr(level, key, value)
             },
           );
@@ -310,11 +287,9 @@ impl RocksDbCFStore {
       }
     }
 
-    // 8. Build `cf_descriptors: Vec<ColumnFamilyDescriptor>`.
     let cf_descriptors: Vec<ColumnFamilyDescriptor> = cfs_to_actually_open
           .iter()
           .map(|name_str| {
-              // Take the options for this CF, or use default if somehow missing (should not happen if prep was correct).
               let cf_opts = raw_cf_options_map.remove(name_str)
                               .unwrap_or_else(|| {
                                   log::warn!("Options for CF '{}' not found in map, using default. This indicates a potential issue in config processing.", name_str);
@@ -333,13 +308,11 @@ impl RocksDbCFStore {
       );
     }
 
-    // 9. Open the DB.
     let db_instance =
       DB::open_cf_descriptors(&raw_db_opts, Path::new(&cfg.path), cf_descriptors).map_err(StoreError::RocksDb)?;
 
     let db_arc = Arc::new(db_instance);
 
-    // 10. Populate `cf_handles`.
     let mut cf_handles_map = HashSet::new();
     for cf_name_str in &cfs_to_actually_open {
       cf_handles_map.insert(cf_name_str.clone());
@@ -360,7 +333,7 @@ impl RocksDbCFStore {
 
   /// Internal helper to get a `ColumnFamily` handle.
   /// Returns `StoreError::UnknownCf` if the handle is not found (i.e., CF was not opened).
-  pub fn get_cf_handle(&self, cf_name: &str) -> StoreResult<Arc<rocksdb::BoundColumnFamily>> {
+  pub fn get_cf_handle(&'_ self, cf_name: &str) -> StoreResult<Arc<rocksdb::BoundColumnFamily<'_>>> {
     return self
       .db
       .cf_handle(cf_name)
@@ -417,8 +390,6 @@ impl RocksDbCFStore {
   pub fn destroy(path: &Path, cfg: RocksDbCFStoreConfig) -> StoreResult<()> {
     log::warn!("Destroying RocksDB database at path: {}", path.display());
 
-    // For DB::destroy, we only need basic DB options.
-    // We'll apply hard settings, db_tuning_profile, and the DB part of custom_options.
     let mut opts_tunable = Tunable::new(RocksDbOptions::default());
 
     if let Some(p) = cfg.parallelism {
@@ -438,7 +409,6 @@ impl RocksDbCFStore {
     }
 
     if let Some(custom_fn) = &cfg.custom_options_db_and_cf {
-      // For destroy, we only care about DB options. Pass an empty map for CFs.
       let mut empty_cf_opts_map = HashMap::new();
       custom_fn(&mut opts_tunable, &mut empty_cf_opts_map);
     }
@@ -457,7 +427,7 @@ impl CFOperations for RocksDbCFStore {
     K: AsBytes + Hash + Eq + PartialEq + Debug,
     V: DeserializeOwned + Debug,
   {
-    let ser_key = serialize_key(key)?; // Pass AsBytes
+    let ser_key = serialize_key(key)?;
     let opt_bytes = if cf_name == rocksdb::DEFAULT_COLUMN_FAMILY_NAME {
       self.db.get_pinned(&ser_key)?
     } else {
@@ -538,9 +508,7 @@ impl CFOperations for RocksDbCFStore {
         .into_iter()
         .map(|opt_db_val| {
           opt_db_val.map_or(Ok(None), |db_val_res| {
-            // db_val_res is Result<Option<DBVector>, Error>
             db_val_res.map_or(Ok(None), |opt_vec| {
-              // opt_vec is Option<DBVector>
               deserialize_value(&opt_vec).map(Some)
             })
           })
@@ -676,7 +644,7 @@ impl CFOperations for RocksDbCFStore {
       let handle = self.get_cf_handle(cf_name)?;
       batch.delete_range_cf(&handle, sk_start, sk_end);
     }
-    self.db.write(batch).map_err(StoreError::RocksDb)
+    self.db.write(&batch).map_err(StoreError::RocksDb)
   }
 
   fn merge<K, PatchVal>(&self, cf_name: &str, key: K, merge_value: &MergeValue<PatchVal>) -> StoreResult<()>
@@ -772,7 +740,6 @@ impl CFOperations for RocksDbCFStore {
       Box::new(|k_bytes, v_bytes| deserialize_kv(k_bytes, v_bytes)), // deserializer
     );
 
-    // SerKey is Key, OutK is Key, OutV is Val
     match self.iterate::<Key, Key, Val>(iter_config)? {
       IterationResult::DeserializedItems(iter) => iter.collect(),
       _ => Err(StoreError::Other("find_by_prefix: Expected DeserializedItems".into())),
@@ -800,7 +767,6 @@ impl CFOperations for RocksDbCFStore {
       Box::new(|k_bytes, v_bytes| deserialize_kv(k_bytes, v_bytes)), // deserializer
     );
 
-    // SerKey is Key, OutK is Key, OutV is Val
     match self.iterate::<Key, Key, Val>(iter_config)? {
       IterationResult::DeserializedItems(iter) => iter.collect(),
       _ => Err(StoreError::Other("find_from: Expected DeserializedItems".into())),
@@ -828,7 +794,6 @@ impl CFOperations for RocksDbCFStore {
       Box::new(|k_bytes, v_bytes| deserialize_kv_expiry(k_bytes, v_bytes)), // deserializer
     );
 
-    // SerKey is Key, OutK is Key, OutV is ValueWithExpiry<Val>
     match self.iterate::<Key, Key, ValueWithExpiry<Val>>(iter_config) {
       Ok(IterationResult::DeserializedItems(iter)) => iter.collect::<Result<_, _>>().map_err(|e| e.to_string()),
       Ok(_) => Err("find_from_with_expire_val: Expected DeserializedItems from iteration".to_string()),
@@ -857,7 +822,6 @@ impl CFOperations for RocksDbCFStore {
       Box::new(|k_bytes, v_bytes| deserialize_kv_expiry(k_bytes, v_bytes)), // deserializer
     );
 
-    // SerKey is Key, OutK is Key, OutV is ValueWithExpiry<Val>
     match self.iterate::<Key, Key, ValueWithExpiry<Val>>(iter_config) {
       Ok(IterationResult::DeserializedItems(iter)) => iter.collect::<Result<_, _>>().map_err(|e| e.to_string()),
       Ok(_) => Err("find_by_prefix_with_expire_val: Expected DeserializedItems from iteration".to_string()),

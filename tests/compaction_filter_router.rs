@@ -21,16 +21,13 @@ fn current_time_secs() -> u64 {
   SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs()
 }
 
-// Helper to setup store with a compaction filter and return TempDir to manage its lifetime
 fn setup_store_with_filter(
-  db_instance_name: &str, // For unique temp subdirectories
+  db_instance_name: &str,
   filter_config: RockSolidCompactionFilterRouterConfig,
 ) -> StoreResult<(RocksDbCFStore, TempDir)> {
   let base_temp_dir = tempdir().expect("Failed to create base temp dir for test");
-  let db_path = base_temp_dir.path().join(db_instance_name); // Unique path for this DB instance
+  let db_path = base_temp_dir.path().join(db_instance_name);
 
-  // Ensure the specific db_path directory is created if it doesn't exist
-  // (though tempdir usually creates the base, not subdirs for join)
   if !db_path.exists() {
     std::fs::create_dir_all(&db_path).expect("Failed to create specific DB path");
   }
@@ -43,7 +40,6 @@ fn setup_store_with_filter(
       ..Default::default()
     },
   );
-  // Always good to have default CF configured, even if not directly used by test logic
   cf_configs.insert(rocksdb::DEFAULT_COLUMN_FAMILY_NAME.to_string(), BaseCfConfig::default());
 
   let mut store_config = RocksDbCFStoreConfig {
@@ -66,7 +62,7 @@ fn setup_store_with_filter(
   store_config.custom_options_db_and_cf = Some(custom_opts_fn);
 
   let store = RocksDbCFStore::open(store_config)?;
-  Ok((store, base_temp_dir)) // Return TempDir to keep it alive
+  Ok((store, base_temp_dir))
 }
 
 // --- Test Handlers ---
@@ -83,7 +79,6 @@ fn transient_remover_handler(_level: u32, key_bytes: &[u8], _value_bytes: &[u8],
 // Handler 2: Changes value of "version:key" to "compacted_v2"
 fn version_changer_handler(_level: u32, key_bytes: &[u8], _value_bytes: &[u8], _params: &Params) -> RocksDbDecision {
   if key_bytes == b"/version/key" {
-    // Ensure serialize_value is accessible and works as expected
     let new_value_bytes = serialize_value(&"compacted_v2".to_string()).expect("Serialization failed");
     let static_slice: &'static [u8] = Box::leak(new_value_bytes.into_boxed_slice());
     RocksDbDecision::Change(static_slice)
@@ -113,7 +108,6 @@ fn user_profile_param_handler(_level: u32, key_bytes: &[u8], _value_bytes: &[u8]
 
 // Handler 4: Expires items based on ValueWithExpiry
 fn cache_expiry_handler(_level: u32, key_bytes: &[u8], value_bytes: &[u8], _params: &Params) -> RocksDbDecision {
-  // Assuming ValueWithExpiry<String> for simplicity
   match ValueWithExpiry::<String>::from_slice(value_bytes) {
     Ok(vwe) => {
       if vwe.expire_time <= current_time_secs() {
@@ -131,7 +125,6 @@ fn cache_expiry_handler(_level: u32, key_bytes: &[u8], value_bytes: &[u8], _para
       }
     }
     Err(e) => {
-      // Log error and keep, as we can't parse it.
       eprintln!(
         "[Filter] Error deserializing ValueWithExpiry for key {:?}: {}. Keeping.",
         String::from_utf8_lossy(key_bytes),
@@ -150,7 +143,6 @@ fn test_compaction_remove_by_prefix() -> StoreResult<()> {
   rocksolid::compaction_filter::clear_compaction_filter_routes();
   let mut router_builder = CompactionFilterRouterBuilder::new();
   router_builder.operator_name("TestRemoveRouter");
-  // Route all keys; handler logic will check prefix
   router_builder.add_route("/transient/{*path}", Arc::new(transient_remover_handler))?;
   let filter_config = router_builder.build()?;
 
@@ -216,7 +208,6 @@ fn test_compaction_non_utf8_key_is_kept() -> StoreResult<()> {
   rocksolid::compaction_filter::clear_compaction_filter_routes();
   let mut router_builder = CompactionFilterRouterBuilder::new();
   router_builder.operator_name("TestNonUtf8Router");
-  // A handler that would remove if key matched and was UTF-8
   router_builder.add_route(
     "/remove_if_match/{*path}",
     Arc::new(|_, _, _, _| RocksDbDecision::Remove),
@@ -262,7 +253,7 @@ fn test_compaction_route_with_parameters() -> StoreResult<()> {
 
   store.put(TEST_CF, "/users/tempuser/profile", &"Temp data".to_string())?;
   store.put(TEST_CF, "/users/permuser/profile", &"Permanent data".to_string())?;
-  store.put(TEST_CF, "/data/misc", &"Misc data".to_string())?; // Should not match
+  store.put(TEST_CF, "/data/misc", &"Misc data".to_string())?;
 
   let cf_handle = store.get_cf_handle(TEST_CF)?;
   store.db_raw().flush_cf(&cf_handle)?;
@@ -286,7 +277,7 @@ fn test_compaction_route_with_parameters() -> StoreResult<()> {
 #[serial]
 fn test_compaction_expiry_filter() -> StoreResult<()> {
   rocksolid::compaction_filter::clear_compaction_filter_routes();
-  let _ = env_logger::builder().is_test(true).try_init(); // To see println from handler
+  let _ = env_logger::builder().is_test(true).try_init();
 
   let mut router_builder = CompactionFilterRouterBuilder::new();
   router_builder.operator_name("TestExpiryRouter");
@@ -332,7 +323,6 @@ fn test_compaction_default_keep_if_no_route_matches() -> StoreResult<()> {
 
   let mut router_builder = CompactionFilterRouterBuilder::new();
   router_builder.operator_name("TestDefaultKeepRouter");
-  // Only one specific route that removes
   router_builder.add_route("/remove_this_exact_key", Arc::new(|_, _, _, _| RocksDbDecision::Remove))?;
   let filter_config = router_builder.build()?;
 
@@ -365,7 +355,7 @@ fn test_compaction_default_keep_if_no_route_matches() -> StoreResult<()> {
 fn test_compaction_no_routes_configured_keeps_all() -> StoreResult<()> {
   rocksolid::compaction_filter::clear_compaction_filter_routes();
 
-  let _ = env_logger::builder().is_test(true).try_init(); // To see potential warning from build()
+  let _ = env_logger::builder().is_test(true).try_init();
 
   let mut router_builder = CompactionFilterRouterBuilder::new();
   router_builder.operator_name("TestNoRoutesRouter");

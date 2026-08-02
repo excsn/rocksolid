@@ -44,16 +44,32 @@
 Add `rocksolid` to your `Cargo.toml`:
 ```toml
 [dependencies]
-rocksolid = "X.Y.Z" # Replace with the latest version
+rocksolid = "3"
 serde = { version = "1.0", features = ["derive"] }
 # tempfile = "3" # Useful for examples and tests
 # env_logger = "0.11" # For enabling logging
 ```
 For custom comparators (natural sort), enable the corresponding features:
 ```toml
-rocksolid = { version = "X.Y.Z", features = ["natlex_sort", "nat_sort"] }
+rocksolid = { version = "3", features = ["natlex_sort", "nat_sort"] }
 ```
-Ensure RocksDB system dependencies are installed. Refer to the [`rust-rocksdb` documentation](https://github.com/rust-rocksdb/rust-rocksdb#installation) for system-specific instructions (e.g., `librocksdb-dev`, `clang`, `llvm`).
+
+#### Backing engine
+
+RockSolid builds on [`rust-rocksdb`](https://github.com/zaidoon1/rust-rocksdb) 0.51, which bundles RocksDB 11.1.2. The binding is re-exported as `rocksolid::rocksdb`, which is the supported path for reaching RocksDB types directly. Do **not** add a separate `rocksdb` or `rust-rocksdb` dependency alongside RockSolid unless you need a build feature RockSolid does not forward: both sys crates declare `links = "rocksdb"`, so Cargo rejects any dependency graph containing two of them.
+
+#### Build requirements
+
+*   **Rust 1.91** or newer.
+*   **A C++20 compiler** (GCC >= 11, Clang >= 10, Visual Studio >= 2019). RocksDB has required this since 10.7.0, and it applies to the host building RockSolid, not just to RocksDB's own sources.
+*   **`libclang`**, used by `bindgen` at build time to generate the FFI declarations. The default `bindgen-runtime` feature discovers it at runtime via `LIBCLANG_PATH`, `llvm-config`, or the usual install locations.
+
+For hermetic builds without a discoverable `libclang`, swap in the static backend. The two are mutually exclusive, so `default-features = false` is required and `--all-features` is not a supported build:
+```toml
+rocksolid = { version = "3", default-features = false, features = ["multi-threaded-cf", "lz4", "bindgen-static"] }
+```
+
+RockSolid compiles RocksDB from source by default. To link a prebuilt library instead, set `ROCKSDB_LIB_DIR` and `ROCKSDB_INCLUDE_DIR`; note that a static `librocksdb.a` also requires every compression library it was built against to be available at link time.
 
 ### 2. Usage Guide & Examples
 

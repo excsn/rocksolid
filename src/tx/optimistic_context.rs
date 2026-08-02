@@ -64,7 +64,6 @@ impl<'store> OptimisticTransactionContext<'store> {
       Ok(())
     }
   }
-  // --- Direct Access to the underlying rocksdb::Transaction object ---
 
   /// Provides immutable access to the underlying `rocksdb::Transaction`.
   ///
@@ -84,7 +83,6 @@ impl<'store> OptimisticTransactionContext<'store> {
     Ok(&mut self.txn)
   }
 
-  // --- Write Methods (Default CF) ---
 
   /// Stages a `put` operation on the default Column Family.
   pub fn set<Key, Val>(&self, key: Key, val: &Val) -> StoreResult<&Self>
@@ -158,7 +156,6 @@ impl<'store> OptimisticTransactionContext<'store> {
     Ok(self)
   }
 
-  // --- Read Methods (Default CF) ---
 
   /// Gets a deserialized value from the default Column Family within the transaction.
   pub fn get<Key, Val>(&self, key: Key) -> StoreResult<Option<Val>>
@@ -204,7 +201,6 @@ impl<'store> OptimisticTransactionContext<'store> {
     Ok(self.txn.get(ser_key)?.is_some())
   }
 
-  // --- Write Methods (CF-Aware) ---
 
   /// Stages a `put` operation on a named Column Family.
   pub fn put_cf<Key, Val>(&self, cf_name: &str, key: Key, val: &Val) -> StoreResult<&Self>
@@ -293,7 +289,6 @@ impl<'store> OptimisticTransactionContext<'store> {
     Ok(self)
   }
 
-  // --- Read Methods (CF-Aware) ---
 
   /// Gets a deserialized value from a named Column Family within the transaction.
   pub fn get_cf<Key, Val>(&self, cf_name: &str, key: Key) -> StoreResult<Option<Val>>
@@ -342,7 +337,6 @@ impl<'store> OptimisticTransactionContext<'store> {
     Ok(self.txn.get_cf(&handle, ser_key)?.is_some())
   }
 
-  // --- Commit / Rollback ---
 
   /// Attempts to commit the transaction.
   /// See the struct-level documentation for important details on handling conflict errors.
@@ -363,7 +357,6 @@ impl<'store> OptimisticTransactionContext<'store> {
     txn_to_rollback.rollback().map_err(StoreError::RocksDb)
   }
 
-  // --- Iteration Methods ---
 
   /// General purpose iteration method that operates within the transaction.
   ///

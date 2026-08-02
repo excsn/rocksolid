@@ -53,7 +53,6 @@ macro_rules! tunable_methods {
     ) => {
         impl $crate::tuner::tunable::Tunable<$ty> {
             $(
-                // always‐lock setter
                 $(#[$outer])*
                 pub fn $set_fn(&mut self, $($arg_name: $arg_ty),*) -> &mut Self {
                     self.inner.$inner_fn($($arg_name),*);
@@ -61,7 +60,6 @@ macro_rules! tunable_methods {
                     self
                 }
 
-                // conditional‐lock tuner
                 $(#[$outer])*
                 paste::paste! {
                     pub fn [<tune_$set_fn>](&mut self, $($arg_name: $arg_ty),*) -> &mut Self {
@@ -76,7 +74,6 @@ macro_rules! tunable_methods {
     };
 }
 
-// --- Tunable<rocksdb::Options> ---
 // Invocation of the macro for methods that take ONLY numerical, boolean, or Duration arguments.
 // All other setters (enums, structs, Arcs, trait objects, fns) must be in the manual impl block below
 // IF they are to be part of the Tunable API.
@@ -182,7 +179,6 @@ tunable_methods! {
 }
 
 
-// Manual implementations for Options methods that need special handling or types not fitting the macro easily.
 impl Tunable<Options> {
   
   /// (DB-level) Sets the row cache (shared block cache for the DB).

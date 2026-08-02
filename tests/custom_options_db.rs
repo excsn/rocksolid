@@ -40,7 +40,6 @@ fn test_pessimistic_cf_txn_store_custom_options_db() {
     "custom_options_db must be invoked while building DB-wide options"
   );
 
-  // Store must be fully functional with the customized DB-wide options.
   store
     .put(rocksdb::DEFAULT_COLUMN_FAMILY_NAME, "key1", &"value1".to_string())
     .unwrap();
@@ -77,7 +76,6 @@ fn test_optimistic_txn_store_custom_options_db() {
   let read: Option<String> = store.get("key1").unwrap();
   assert_eq!(read, Some("value1".to_string()));
 
-  // Flush conveniences on the optimistic store.
   store.flush().unwrap();
   store.flush_wal(true).unwrap();
 }

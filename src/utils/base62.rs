@@ -45,15 +45,12 @@ pub fn encode_fast_pad<'a>(n: u64, width: usize, out: &'a mut [u8]) -> &'a str {
     "Output buffer length must be equal to the specified width"
   );
 
-  // 1. Fill the entire buffer with the padding character '0'.
   out.fill(b'0');
 
-  // 2. Encode into a temporary buffer on the stack.
   //    The `base62` crate supports up to u128, so 22 bytes is safe.
   let mut tmp = [0u8; 22];
   let len = base62::encode_bytes(n, &mut tmp).unwrap();
 
-  // 3. Copy the minimal encoding to the rightmost end of the output buffer.
   if len > 0 {
     let start = width - len;
     out[start..].copy_from_slice(&tmp[..len]);
@@ -80,7 +77,6 @@ pub fn decode(s: &str) -> Result<u64, DecodeError> {
       }
     }
     Err(e) => {
-      // Propagate other decoding errors (e.g., invalid characters).
       Err(e)
     }
   }
@@ -92,31 +88,26 @@ mod tests {
 
   #[test]
   fn test_encode_pad_and_decode() {
-    // Test zero
     let n = 0;
     let encoded = encode_pad(n, 11);
     assert_eq!(encoded, "00000000000");
     assert_eq!(decode(&encoded).unwrap(), n);
 
-    // Test a small number
     let n = 1700;
     let encoded = encode_pad(n, 11);
-    assert_eq!(encoded.len(), 11); // Check padding
-    assert_eq!(decode(&encoded).unwrap(), n); // Check round-trip
+    assert_eq!(encoded.len(), 11);
+    assert_eq!(decode(&encoded).unwrap(), n);
 
-    // Test a large number by checking its properties, not its exact string representation
     let n = 1678886400000;
     let encoded = encode_pad(n, 11);
-    assert_eq!(encoded.len(), 11); // Check padding
-    assert_eq!(decode(&encoded).unwrap(), n); // Check round-trip
+    assert_eq!(encoded.len(), 11);
+    assert_eq!(decode(&encoded).unwrap(), n);
 
-    // Test max value by checking its properties
     let n = u64::MAX;
     let encoded = encode_pad(n, 11);
     assert_eq!(encoded.len(), 11);
     assert_eq!(decode(&encoded).unwrap(), n);
 
-    // Test decoding without padding
     assert_eq!(decode("RQ").unwrap(), 1700);
   }
 
@@ -130,25 +121,21 @@ mod tests {
   fn test_encode_fast_pad() {
     let mut buf = [0u8; WIDTH_U64];
 
-    // Test zero
     let n = 0;
     let s = encode_fast_pad(n, WIDTH_U64, &mut buf);
     assert_eq!(s.len(), 11);
     assert_eq!(decode(s).unwrap(), n);
 
-    // Test a small number
     let n = 1700;
     let s = encode_fast_pad(n, WIDTH_U64, &mut buf);
     assert_eq!(s.len(), 11);
     assert_eq!(decode(s).unwrap(), n);
 
-    // Test a large number
     let n = 1678886400000;
     let s = encode_fast_pad(n, WIDTH_U64, &mut buf);
     assert_eq!(s.len(), 11);
     assert_eq!(decode(s).unwrap(), n);
 
-    // Test max value
     let n = u64::MAX;
     let s = encode_fast_pad(n, WIDTH_U64, &mut buf);
     assert_eq!(s.len(), 11);
@@ -188,7 +175,6 @@ mod tests {
     // The key for the smaller timestamp (ts1) should be lexicographically LARGER
     assert!(key1_desc > key2_desc);
 
-    // And decoding should reverse the process
     let decoded_ts1 = u64::MAX - decode(&key1_desc).unwrap();
     let decoded_ts2 = u64::MAX - decode(&key2_desc).unwrap();
     assert_eq!(decoded_ts1, ts1);

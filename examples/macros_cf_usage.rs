@@ -25,22 +25,18 @@ impl<'a> ConfigDao<'a> {
         ConfigDao { store }
     }
 
-    // Method using generate_dao_put_cf!
     fn set_config_item(&self, cf_name: &str, item: &ConfigItem) -> StoreResult<()> {
         generate_dao_put_cf!(self.store, cf_name, &item.key, item)
     }
 
-    // Method using generate_dao_get_cf!
     fn get_config_item(&self, cf_name: &str, item_key: &str) -> StoreResult<Option<ConfigItem>> {
         generate_dao_get_cf!(self.store, cf_name, item_key)
     }
 
-    // Method using generate_dao_exists_cf!
     fn config_item_exists(&self, cf_name: &str, item_key: &str) -> StoreResult<bool> {
         generate_dao_exists_cf!(self.store, cf_name, item_key)
     }
     
-    // Method using generate_dao_remove_cf!
     fn remove_config_item(&self, cf_name: &str, item_key: &str) -> StoreResult<()> {
         generate_dao_remove_cf!(self.store, cf_name, item_key)
     }

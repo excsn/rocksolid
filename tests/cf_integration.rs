@@ -20,8 +20,6 @@ use tempfile::TempDir;
 
 const DEFAULT_CF_NAME: &str = rocksdb::DEFAULT_COLUMN_FAMILY_NAME;
 
-// --- Specialized Helper for tests needing a single, shared PathBuf for setup and config ---
-// This helper encapsulates the TempDir to keep it alive.
 struct DeterministicTestPath {
   _temp_dir_guard: TempDir, // Keep the guard alive
   db_path: PathBuf,
@@ -33,9 +31,7 @@ impl DeterministicTestPath {
     let mut db_path = temp_dir_guard.path().to_path_buf();
     db_path.push(name);
 
-    // Setup the final directory
     if db_path.exists() {
-      // Should not happen with TempDir but good for safety
       fs::remove_dir_all(&db_path).expect("Deterministic: Failed to remove old test DB");
     }
     fs::create_dir_all(&db_path.parent().unwrap()).expect("Deterministic: Failed to create intermediate test dir");
@@ -82,12 +78,11 @@ struct TestData {
   data: String,
 }
 
-// TestData struct from existing tests, can be reused or a new one for iteration tests
-#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq, Ord, PartialOrd)] // Added Ord, PartialOrd for sorting
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq, Ord, PartialOrd)]
 struct IterTestData {
   id: u32,
   data: String,
-  value_num: i32, // For ordering and distinction
+  value_num: i32,
 }
 
 fn append_merge_operator(
@@ -103,20 +98,15 @@ fn append_merge_operator(
     match deserialize_value::<String>(ev_bytes) {
       Ok(s) => current_string = s,
       Err(e) => {
-        // This would indicate a corrupted value or a different type was stored.
         eprintln!(
           "Merge append: Failed to deserialize existing value: {}. Bytes: {:?}",
           e, ev_bytes
         );
-        // Depending on policy, you might start fresh or signal error.
-        // For this append, starting fresh if unreadable might be okay, or error out.
-        // Let's error out for clarity in a test.
-        // In a real app, maybe: current_string = String::new();
-        return None; // Signal merge failure
+        return None;
       }
     }
   } else {
-    current_string = String::new(); // No existing value, start with an empty string
+    current_string = String::new();
   }
 
   for op_bytes in operands {
@@ -135,8 +125,7 @@ fn append_merge_operator(
           "Merge append: Failed to deserialize operand: {}. Bytes: {:?}",
           e, op_bytes
         );
-        // return None; // Signal merge failure
-        continue; // Skip bad operand
+        continue;
       }
     }
   }
@@ -148,7 +137,7 @@ fn append_merge_operator(
     Ok(serialized_final_string) => Some(serialized_final_string),
     Err(e) => {
       eprintln!("Merge append: Failed to serialize final result string: {}", e);
-      None // Signal merge failure
+      None
     }
   }
 }
@@ -222,7 +211,7 @@ fn test_cf_store_open_with_named_cfs() {
     cf_configs_map.insert(name.clone(), BaseCfConfig::default());
   }
 
-  let mut config = default_cf_store_config_for_test(test_name); // Start with test default
+  let mut config = default_cf_store_config_for_test(test_name);
   config.column_families_to_open = cf_names_to_open.clone();
   config.column_family_configs = cf_configs_map;
 
@@ -258,7 +247,6 @@ fn test_cf_store_crud_on_default_cf() {
   assert!(!store.exists(DEFAULT_CF_NAME, "key1").unwrap());
 
   drop(store);
-  // Cleanup
   cleanup_test_db(&db_path);
 }
 
@@ -275,7 +263,7 @@ fn test_cf_store_crud_on_named_cf() {
 
   let mut config = default_cf_store_config_for_test(test_name);
   config.column_families_to_open = vec![DEFAULT_CF_NAME.to_string(), cf_name.to_string()];
-  let mut cf_configs_map = HashMap::new(); // Start fresh for this specific setup
+  let mut cf_configs_map = HashMap::new();
   cf_configs_map.insert(DEFAULT_CF_NAME.to_string(), BaseCfConfig::default());
   cf_configs_map.insert(cf_name.to_string(), BaseCfConfig::default());
   config.column_family_configs = cf_configs_map;
@@ -328,7 +316,7 @@ fn test_cf_store_cf_specific_profile() {
   };
 
   let mut config = default_cf_store_config_for_test(test_name);
-  config.column_families_to_open.push(cf_name.to_string()); // Add the new CF
+  config.column_families_to_open.push(cf_name.to_string());
   config.column_family_configs.insert(
     cf_name.to_string(),
     BaseCfConfig {
@@ -351,7 +339,6 @@ fn test_cf_store_merge_operator() {
   let db_path = setup_test_db(test_name);
   let cf_name = "merge_test_cf";
   let merge_op_config = RockSolidMergeOperatorCfConfig {
-    // Use new config struct name
     name: "StringAppendOperator".to_string(),
     full_merge_fn: Some(append_merge_operator),
     partial_merge_fn: Some(append_merge_operator),
@@ -370,7 +357,7 @@ fn test_cf_store_merge_operator() {
   let store = RocksDbCFStore::open(config.clone()).unwrap();
 
   store.put(cf_name, "merge_key", &"Hello".to_string()).unwrap();
-  let merge_op = MergeValue(MergeValueOperator::Add, "World".to_string()); // String for PatchVal
+  let merge_op = MergeValue(MergeValueOperator::Add, "World".to_string());
   store.merge(cf_name, "merge_key", &merge_op).unwrap();
   let merge_op2 = MergeValue(MergeValueOperator::Add, "Again".to_string());
   store.merge(cf_name, "merge_key", &merge_op2).unwrap();
@@ -395,7 +382,6 @@ fn test_cf_store_custom_options() {
   let db_flag_clone = db_option_set_flag.clone();
   let cf_flag_clone = cf_option_set_flag.clone();
 
-  // Signature of custom_options_db_and_cf matches the one in RocksDbCFStoreConfig
   let custom_opts_fn = Arc::new(
     move |db_opts_tunable: &mut Tunable<RocksDbOptions>,
           cf_opts_map_tunable: &mut HashMap<String, Tunable<RocksDbOptions>>| {
@@ -411,7 +397,7 @@ fn test_cf_store_custom_options() {
 
   let mut config = default_cf_store_config_for_test(test_name);
   config.column_families_to_open.push(cf_name.to_string());
-  config.column_family_configs.entry(cf_name.to_string()).or_default(); // Ensure CF exists in map
+  config.column_family_configs.entry(cf_name.to_string()).or_default();
   config.custom_options_db_and_cf = Some(custom_opts_fn);
 
   let store = RocksDbCFStore::open(config.clone()).expect("Open with custom options failed");
@@ -431,7 +417,7 @@ fn test_cf_store_batch_writer() {
   let mut config = default_cf_store_config_for_test(test_name);
 
   let cf1 = "batch_cf1";
-  config.path = db_path.to_str().unwrap().to_string(); // Use Path A for the config
+  config.path = db_path.to_str().unwrap().to_string();
   config.column_families_to_open.push(cf1.to_string());
   config.column_family_configs.entry(cf1.to_string()).or_default();
 
@@ -446,14 +432,12 @@ fn test_cf_store_batch_writer() {
     data: "cf1_batch".into(),
   };
 
-  // Create a writer for DEFAULT_CF_NAME
-  let mut default_cf_writer = store.batch_writer(DEFAULT_CF_NAME); // New API
+  let mut default_cf_writer = store.batch_writer(DEFAULT_CF_NAME);
   default_cf_writer.set("dk1", &val1).unwrap();
   default_cf_writer.delete("dk_to_del").unwrap();
   default_cf_writer.commit().unwrap();
 
-  // Create a separate writer for cf1
-  let mut cf1_writer = store.batch_writer(cf1); // New API
+  let mut cf1_writer = store.batch_writer(cf1);
   cf1_writer.set("cf1k1", &val2).unwrap();
   cf1_writer.commit().unwrap();
 
@@ -473,11 +457,9 @@ fn test_default_store_open_and_crud() {
   setup_logging();
   let test_name = "default_store_crud";
 
-  // Use the deterministic path helper for this test
   let deterministic_paths = DeterministicTestPath::new(test_name);
-  let db_path = deterministic_paths.path(); // This is the single, consistent path
+  let db_path = deterministic_paths.path();
 
-  // Create config using this specific path
   // We directly construct the config here instead of using your default_store_config_for_test,
   // because that helper calls your original get_test_db_path.
   let config = RocksDbStoreConfig {
@@ -499,7 +481,6 @@ fn test_default_store_open_and_crud() {
 
   let store = RocksDbStore::open(config.clone()).unwrap();
 
-  // This assertion should now PASS
   assert_eq!(store.path(), db_path.to_str().unwrap());
 
   let test_val = TestData {
@@ -534,18 +515,18 @@ fn test_default_store_access_underlying_cf_store() {
     data: "accessed_via_cf_store_ref".to_string(),
   };
 
-  let cf_store_ref = store.cf_store(); // Arc<RocksDbCFStore>
+  let cf_store_ref = store.cf_store();
 
   cf_store_ref.put(DEFAULT_CF_NAME, "key_direct", &test_val).unwrap();
   let retrieved: Option<TestData> = cf_store_ref.get(DEFAULT_CF_NAME, "key_direct").unwrap();
   assert_eq!(retrieved, Some(test_val.clone()));
 
-  let mut batch = store.batch_writer(); // targets the default CF
+  let mut batch = store.batch_writer();
   let batch_val = TestData {
     id: 201,
     data: "batch_via_cf_store_ref".into(),
   };
-  batch.set("key_batch", &batch_val).unwrap(); // New API: no cf_name, no _cf suffix
+  batch.set("key_batch", &batch_val).unwrap();
   batch.commit().unwrap();
   assert_eq!(store.get::<_, TestData>("key_batch").unwrap(), Some(batch_val));
 

@@ -16,7 +16,6 @@ use crate::types::{IterationControlDecision, MergeValue, ValueWithExpiry};
 use crate::{BatchWriter, StoreError};
 
 pub trait DefaultCFOperations {
-  // --- Read Operations ---
   fn get<K, V>(&self, key: K) -> StoreResult<Option<V>>
   where
     K: AsBytes + Hash + Eq + PartialEq + Debug,
@@ -35,7 +34,6 @@ pub trait DefaultCFOperations {
   where
     K: AsBytes + Hash + Eq + PartialEq + Debug;
 
-  // --- Multi Get Operations ---
   fn multiget<K, V>(&self, keys: &[K]) -> StoreResult<Vec<Option<V>>>
   where
     K: AsBytes + Hash + Eq + PartialEq + Debug + Clone, // Clone for processing keys with results
@@ -50,7 +48,6 @@ pub trait DefaultCFOperations {
     K: AsBytes + Hash + Eq + PartialEq + Debug + Clone,
     V: Serialize + DeserializeOwned + Debug;
 
-  // --- Write Operations ---
   fn put<K, V>(&self, key: K, value: &V) -> StoreResult<()>
   where
     K: AsBytes + Hash + Eq + PartialEq + Debug,
@@ -87,8 +84,6 @@ pub trait DefaultCFOperations {
     K: AsBytes + Hash + Eq + PartialEq + Debug,
     V: Serialize + DeserializeOwned + Debug;
 
-  // --- Iterator / Find Operations ---
-  // --- Iterator / Find Operations ---
 
   /// General purpose iteration method.
   ///
@@ -170,9 +165,6 @@ impl RocksDbStore {
       "RocksDbStore: Opening database at path '{}' for default CF operations.",
       config.path
     );
-    // Convert RocksDbStoreConfig to RocksDbCFStoreConfig.
-    // This conversion ensures that RocksDbCFStore is opened with "default" CF
-    // and applies relevant settings from RocksDbStoreConfig to it.
     let cf_store_cfg: RocksDbCFStoreConfig = config.into();
 
     let store_impl = RocksDbCFStore::open(cf_store_cfg)?;
@@ -247,15 +239,11 @@ impl RocksDbStore {
   /// # Arguments
   /// * `batch` - The `WriteBatch` to execute.
   pub fn write(&self, batch: WriteBatch) -> StoreResult<()> {
-    // The underlying RocksDbCFStore's db_raw() returns Arc<DB>, which implements WriteOps.
-    // The write method on Arc<DB> will execute the batch against the default CF
-    // if the batch itself doesn't specify CFs.
-    self.cf_store.db_raw().write(batch).map_err(StoreError::RocksDb)
+    self.cf_store.db_raw().write(&batch).map_err(StoreError::RocksDb)
   }
 }
 
 impl DefaultCFOperations for RocksDbStore {
-  // --- Read Operations (delegating to cf_store with default CF name) ---
 
   fn get<K, V>(&self, key: K) -> StoreResult<Option<V>>
   where
@@ -287,7 +275,6 @@ impl DefaultCFOperations for RocksDbStore {
     self.cf_store.exists(rocksdb::DEFAULT_COLUMN_FAMILY_NAME, key)
   }
 
-  // --- Multi Get Operations ---
   fn multiget<K, V>(&self, keys: &[K]) -> StoreResult<Vec<Option<V>>>
   where
     K: AsBytes + Hash + Eq + PartialEq + Debug + Clone,
@@ -313,7 +300,6 @@ impl DefaultCFOperations for RocksDbStore {
       .multiget_with_expiry(rocksdb::DEFAULT_COLUMN_FAMILY_NAME, keys)
   }
 
-  // --- Write Operations ---
   fn put<K, V>(&self, key: K, val: &V) -> StoreResult<()>
   where
     K: AsBytes + Hash + Eq + PartialEq + Debug,
@@ -382,7 +368,6 @@ impl DefaultCFOperations for RocksDbStore {
       .delete_range(rocksdb::DEFAULT_COLUMN_FAMILY_NAME, start_key, end_key)
   }
 
-  // --- Iterator / Find Operations ---
 
   fn iterate<'store_lt, SerKey, OutK, OutV>(
     &'store_lt self,
