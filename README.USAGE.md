@@ -35,8 +35,9 @@ This guide provides detailed examples and a comprehensive overview of how to use
 13. [Compaction Filter Configuration & Usage](#compaction-filter-configuration--usage)
 14. [Helper Macros (`macros.rs`)](#helper-macros-macrosrs)
 15. [Utilities (`utils.rs`)](#utilities-utilsrs)
-16. [Error Handling (`StoreError`, `StoreResult`)](#error-handling-storeerror-storeresult)
-17. [Contributing Focus Areas](#contributing-focus-areas)
+16. [Reading Statistics (`stats_snapshot`)](#reading-statistics-stats_snapshot)
+17. [Error Handling (`StoreError`, `StoreResult`)](#error-handling-storeerror-storeresult)
+18. [Contributing Focus Areas](#contributing-focus-areas)
 
 ---
 
@@ -604,7 +605,7 @@ block-based table options, …) are available on the per-CF `Tunable`s.
 Related: the stores expose flush conveniences (`flush_wal(sync)`, `flush_cf(name)`,
 `flush_all_cfs()` on CF-aware stores; `flush_wal(sync)` / `flush()` on default-CF
 wrappers). The pessimistic transactional stores are the exception: RockSolid does not
-surface flush on them. `rust-rocksdb` 0.51 does expose `flush`, `flush_opt`, `flush_cf`,
+surface flush on them. `rust-rocksdb` 0.54 does expose `flush`, `flush_opt`, `flush_cf`,
 `flush_cf_opt`, `flush_cfs_opt` and `flush_wal` on `TransactionDB`, so reach them through
 `db_txn_raw()`.
 
@@ -892,7 +893,27 @@ Compaction filters allow custom logic to be applied to key-value pairs during Ro
 
 ---
 
-## 16. Error Handling (`StoreError`, `StoreResult`)
+## 16. Reading Statistics (`stats_snapshot`)
+
+`stats_snapshot` reads what RocksDB reports about the database and each opened column family, for a service to record as metrics. RockSolid records nothing itself. It exists on the non-transactional and optimistic stores.
+
+```rust
+let snapshot = store.stats_snapshot()?;
+println!("wal {} stalled {}", snapshot.wal_total_bytes, snapshot.write_stall_active);
+if let Some(cache) = snapshot.block_cache {
+  println!("block cache hits {} misses {}", cache.hits, cache.misses);
+}
+for cf in &snapshot.column_families {
+  println!(
+    "{}: pending {} memtable {} sst {} l0 {} cache {:?}",
+    cf.name, cf.pending_compaction_bytes, cf.memtable_bytes, cf.live_sst_bytes, cf.l0_files, cf.block_cache_usage_bytes
+  );
+}
+```
+
+The WAL size, the write stall and the block cache counters are per database. `block_cache` is `None` unless `enable_statistics` is on, which has a CPU cost.
+
+## 17. Error Handling (`StoreError`, `StoreResult`)
 
 *   Most operations in `rocksolid` return `StoreResult<T>`, which is an alias for `Result<T, StoreError>`.
 *   **`StoreError` Enum Variants**:

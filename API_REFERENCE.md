@@ -32,6 +32,7 @@ This document provides a detailed API reference for the `rocksolid` library.
 *   `pub fn batch_writer(&self, cf_name: &str) -> rocksolid::batch::BatchWriter<'_>`
 *   `pub fn batch_writer_multi_cf(&self) -> rocksolid::batch::MultiCfBatchWriter<'_>` *(Atomic writes across multiple CFs)*
 *   `pub fn flush_wal(&self, sync: bool) -> rocksolid::error::StoreResult<()>`
+*   `pub fn stats_snapshot(&self) -> rocksolid::error::StoreResult<rocksolid::stats::DbStatsSnapshot>`
 *   `pub fn flush_cf(&self, cf_name: &str) -> rocksolid::error::StoreResult<()>`
 *   `pub fn flush_all_cfs(&self) -> rocksolid::error::StoreResult<()>`
 *   *(Implements `rocksolid::cf_store::CFOperations`)*
@@ -47,6 +48,7 @@ This document provides a detailed API reference for the `rocksolid` library.
 *   `pub fn batch_writer(&self) -> rocksolid::batch::BatchWriter<'_>` *(Targets default CF)*
 *   `pub fn batch_writer_multi_cf(&self) -> rocksolid::batch::MultiCfBatchWriter<'_>` *(Atomic writes across multiple CFs)*
 *   `pub fn flush_wal(&self, sync: bool) -> rocksolid::error::StoreResult<()>`
+*   `pub fn stats_snapshot(&self) -> rocksolid::error::StoreResult<rocksolid::stats::DbStatsSnapshot>`
 *   `pub fn flush(&self) -> rocksolid::error::StoreResult<()>` *(Flushes default CF memtable)*
 *   *(Implements `rocksolid::store::DefaultCFOperations`)*
 
@@ -96,6 +98,7 @@ This document provides a detailed API reference for the `rocksolid` library.
 *   `pub fn blind_transaction_context(&self) -> rocksolid::tx::optimistic_context::OptimisticTransactionContext<'_>`
 *   `pub fn optimistic_transaction(&self) -> rocksolid::tx::optimistic::OptimisticTransactionBuilder<'_, rocksolid::tx::policies::FixedRetry>`
 *   `pub fn flush_wal(&self, sync: bool) -> rocksolid::error::StoreResult<()>`
+*   `pub fn stats_snapshot(&self) -> rocksolid::error::StoreResult<rocksolid::stats::DbStatsSnapshot>`
 *   `pub fn flush_cf(&self, cf_name: &str) -> rocksolid::error::StoreResult<()>`
 *   `pub fn flush_all_cfs(&self) -> rocksolid::error::StoreResult<()>`
 *   *(Implements `rocksolid::cf_store::CFOperations` for committed reads/writes.)*
@@ -111,8 +114,15 @@ This document provides a detailed API reference for the `rocksolid` library.
 *   `pub fn transaction_context(&self) -> rocksolid::tx::optimistic_context::OptimisticTransactionContext<'_>`
 *   `pub fn blind_transaction_context(&self) -> rocksolid::tx::optimistic_context::OptimisticTransactionContext<'_>`
 *   `pub fn flush_wal(&self, sync: bool) -> rocksolid::error::StoreResult<()>`
+*   `pub fn stats_snapshot(&self) -> rocksolid::error::StoreResult<rocksolid::stats::DbStatsSnapshot>`
 *   `pub fn flush(&self) -> rocksolid::error::StoreResult<()>` *(Flushes default CF memtable)*
 *   *(Implements `rocksolid::store::DefaultCFOperations` for committed reads/writes.)*
+
+**`rocksolid::stats`**
+*What `stats_snapshot` returns. The pessimistic stores do not have it: `TransactionDB` has no per column family property read or WAL file listing.*
+*   `pub struct DbStatsSnapshot`, `#[non_exhaustive]`: `wal_total_bytes: u64`, `write_stall_active: bool`, `block_cache: Option<BlockCacheCounters>`, `column_families: Vec<CfStatsSnapshot>`
+*   `pub struct CfStatsSnapshot`, `#[non_exhaustive]`: `name: String`, `pending_compaction_bytes: u64`, `memtable_bytes: u64`, `live_sst_bytes: u64`, `l0_files: u64`, `block_cache_usage_bytes: Option<u64>`
+*   `pub struct BlockCacheCounters`: `hits: u64`, `misses: u64`. Present only when `enable_statistics` is on.
 
 ---
 

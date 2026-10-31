@@ -366,6 +366,11 @@ impl RocksDbCFStore {
     Ok(())
   }
 
+  /// Reads the database's statistics. See [`DbStatsSnapshot`](crate::stats::DbStatsSnapshot).
+  pub fn stats_snapshot(&self) -> StoreResult<crate::stats::DbStatsSnapshot> {
+    crate::stats::read_stats_snapshot!(self, &self.db, self.cf_names.iter())
+  }
+
   /// Creates a `BatchWriter` for this store, targeting a single Column Family.
   pub fn batch_writer(&self, cf_name: &str) -> BatchWriter<'_> {
     BatchWriter::new(self, cf_name.to_string())

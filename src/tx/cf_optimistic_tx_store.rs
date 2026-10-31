@@ -182,6 +182,11 @@ impl RocksDbCFOptimisticTxnStore {
     Ok(())
   }
 
+  /// Reads the database's statistics. See [`DbStatsSnapshot`](crate::stats::DbStatsSnapshot).
+  pub fn stats_snapshot(&self) -> StoreResult<crate::stats::DbStatsSnapshot> {
+    crate::stats::read_stats_snapshot!(self, &self.db, self.cf_names.keys())
+  }
+
   /// Returns the filesystem path of the database directory.
   pub fn path(&self) -> &str {
     &self.path

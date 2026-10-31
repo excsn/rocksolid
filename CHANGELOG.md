@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+*   **`stats_snapshot`** on `RocksDbCFStore`, `RocksDbStore`, `RocksDbCFOptimisticTxnStore` and `RocksDbOptimisticTxnStore` returns a `DbStatsSnapshot`: WAL size, write stall and block cache counters for the database, then pending compaction, memtable, live SST, L0 file and block cache usage figures per column family.
+*   **`rust-rocksdb` 0.54**, which wraps RocksDB 11.12.0, up from 0.51 and 11.1.2.
+
 ## 3.0.0
 
 RockSolid now builds on [`rust-rocksdb`](https://github.com/zaidoon1/rust-rocksdb) 0.51 instead of the `rocksdb` crate 0.24. The `rocksdb` crate's last release was 2025-08-10; `rust-rocksdb` is the actively maintained fork, tracks RocksDB releases regularly, and keeps a rolling MSRV. This moves the bundled engine from RocksDB 10.4.2 to 11.1.2.

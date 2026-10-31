@@ -14,6 +14,7 @@ pub mod iter;
 pub mod macros;
 pub mod merge;
 pub mod serialization;
+pub mod stats;
 pub mod tx;
 pub mod types;
 pub mod tuner;
@@ -28,6 +29,7 @@ pub use config::{
 pub use error::{StoreError, StoreResult};
 pub use merge::{MergeRouteHandlerFn, MergeRouterBuilder};
 pub use serialization::{deserialize_value, serialize_value, deserialize_kv, deserialize_kv_expiry};
+pub use stats::{BlockCacheCounters, CfStatsSnapshot, DbStatsSnapshot};
 pub use store::RocksDbStore;
 pub use tuner::TuningProfile;
 pub use tx::{RocksDbTxnStore, Tx, WriteBatchTransaction};

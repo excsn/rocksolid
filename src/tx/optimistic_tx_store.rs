@@ -238,6 +238,11 @@ impl RocksDbOptimisticTxnStore {
     self.cf_store.flush_wal(sync)
   }
 
+  /// Reads the database's statistics. See [`DbStatsSnapshot`](crate::stats::DbStatsSnapshot).
+  pub fn stats_snapshot(&self) -> StoreResult<crate::stats::DbStatsSnapshot> {
+    self.cf_store.stats_snapshot()
+  }
+
   /// Flushes the default Column Family's memtable to SST files on disk.
   pub fn flush(&self) -> StoreResult<()> {
     self.cf_store.flush_cf(DEFAULT_COLUMN_FAMILY_NAME)
