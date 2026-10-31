@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 3.1.0
 
 *   **`stats_snapshot`** on `RocksDbCFStore`, `RocksDbStore`, `RocksDbCFOptimisticTxnStore` and `RocksDbOptimisticTxnStore` returns a `DbStatsSnapshot`: WAL size, write stall and block cache counters for the database, then pending compaction, memtable, live SST, L0 file and block cache usage figures per column family.
 *   **`rust-rocksdb` 0.54**, which wraps RocksDB 11.12.0, up from 0.51 and 11.1.2.
