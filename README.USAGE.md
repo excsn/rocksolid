@@ -381,7 +381,7 @@ use rocksolid::config::{
     RockSolidComparatorOpt, RecoveryMode, RockSolidCompactionFilterRouterConfig,
     CompactionFilterRouterFnPtr
 };
-use rocksolid::tuner::{Tunable, TuningProfile, profiles::IoCapOpts};
+use rocksolid::tuner::{CacheBudget, Tunable, TuningProfile, profiles::IoCapOpts};
 use rocksdb::Options as RocksDbOptions;
 use std::collections::HashMap;
 use std::sync::Arc;
