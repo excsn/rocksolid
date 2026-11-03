@@ -34,6 +34,7 @@ pub(super) fn _open_db_internal(
   );
 
   let mut cf_options_map_tunable: HashMap<String, Tunable<RocksDbOptions>> = HashMap::new();
+  let block_cache = cfg.db_tuning_profile.as_ref().and_then(|profile| profile.block_cache());
   for cf_name_str in &cfg.column_families_to_open {
     let mut current_cf_tunable = Tunable::new(RocksDbOptions::default());
     let cf_tx_config_for_this_cf = cfg.column_family_configs.get(cf_name_str);
@@ -43,7 +44,7 @@ pub(super) fn _open_db_internal(
       .or_else(|| cfg.db_tuning_profile.as_ref());
 
     if let Some(profile) = effective_profile {
-      profile.tune_cf_opts(cf_name_str, &mut current_cf_tunable);
+      profile.tune_cf_opts_sharing(cf_name_str, &mut current_cf_tunable, block_cache.as_ref());
     }
     cf_options_map_tunable.insert(cf_name_str.clone(), current_cf_tunable);
   }
@@ -55,7 +56,7 @@ pub(super) fn _open_db_internal(
   {
     let mut default_cf_tunable = Tunable::new(RocksDbOptions::default());
     if let Some(profile) = &cfg.db_tuning_profile {
-      profile.tune_cf_opts(rocksdb::DEFAULT_COLUMN_FAMILY_NAME, &mut default_cf_tunable);
+      profile.tune_cf_opts_sharing(rocksdb::DEFAULT_COLUMN_FAMILY_NAME, &mut default_cf_tunable, block_cache.as_ref());
     }
     cf_options_map_tunable.insert(rocksdb::DEFAULT_COLUMN_FAMILY_NAME.to_string(), default_cf_tunable);
   }

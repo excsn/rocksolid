@@ -15,6 +15,7 @@ use std::collections::HashSet;
 pub struct Tunable<T> {
   pub inner: T,
   locked: HashSet<&'static str>,
+  row_cache: bool,
 }
 
 impl<T> Tunable<T> {
@@ -22,6 +23,7 @@ impl<T> Tunable<T> {
     Tunable {
       inner,
       locked: HashSet::new(),
+      row_cache: false,
     }
   }
 
@@ -182,8 +184,10 @@ tunable_methods! {
 impl Tunable<Options> {
   
   /// (DB-level) Sets the row cache (shared block cache for the DB).
+  /// A row cache makes RocksDB refuse every range delete in the database.
   pub fn set_row_cache(&mut self, cache: &Cache) -> &mut Self {
     self.inner.set_row_cache(&cache);
+    self.row_cache = true;
     self.lock("db_row_cache");
     self
   }
@@ -191,8 +195,14 @@ impl Tunable<Options> {
   pub fn tune_set_row_cache(&mut self, cache: &Cache) -> &mut Self {
     if !self.is_locked("db_row_cache") {
       self.inner.set_row_cache(&cache);
+      self.row_cache = true;
     }
     self
+  }
+
+  /// Whether a row cache was set, so range deletes are unavailable.
+  pub fn has_row_cache(&self) -> bool {
+    self.row_cache
   }
 
   /// (DB-level) Sets the write buffer manager.

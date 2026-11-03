@@ -163,6 +163,7 @@ impl<'a> BatchWriter<'a> {
     Key: AsBytes + Hash + Eq + PartialEq + Debug,
   {
     self.check_not_committed()?;
+    self.store.refuse_range_delete()?;
     let sks = serialization::serialize_key(start_key)?;
     let ske = serialization::serialize_key(end_key)?;
     let current_batch = &mut *self.batch;
@@ -346,6 +347,7 @@ impl<'a> MultiCfBatchWriter<'a> {
   where
     Key: AsBytes + Hash + Eq + PartialEq + Debug,
   {
+    self.store.refuse_range_delete()?;
     let sks = serialization::serialize_key(start_key)?;
     let ske = serialization::serialize_key(end_key)?;
     self.dispatch(

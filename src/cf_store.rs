@@ -155,6 +155,7 @@ pub struct RocksDbCFStore {
   db: Arc<DB>,
   cf_names: HashSet<String>,
   path: String,
+  row_cache: bool,
 }
 
 impl Debug for RocksDbCFStore {
@@ -212,6 +213,7 @@ impl RocksDbCFStore {
     }
 
     let mut cf_options_map_tunable: HashMap<String, Tunable<RocksDbOptions>> = HashMap::new();
+    let block_cache = cfg.db_tuning_profile.as_ref().and_then(|profile| profile.block_cache());
 
     let cfs_to_actually_open = cfg.column_families_to_open.clone();
 
@@ -224,7 +226,7 @@ impl RocksDbCFStore {
         .or_else(|| cfg.db_tuning_profile.as_ref());
 
       if let Some(profile) = effective_profile {
-        profile.tune_cf_opts(cf_name_str, &mut current_cf_tunable);
+        profile.tune_cf_opts_sharing(cf_name_str, &mut current_cf_tunable, block_cache.as_ref());
       }
       cf_options_map_tunable.insert(cf_name_str.clone(), current_cf_tunable);
     }
@@ -234,7 +236,7 @@ impl RocksDbCFStore {
     {
       let mut default_cf_tunable = Tunable::new(RocksDbOptions::default());
       if let Some(profile) = &cfg.db_tuning_profile {
-        profile.tune_cf_opts(rocksdb::DEFAULT_COLUMN_FAMILY_NAME, &mut default_cf_tunable);
+        profile.tune_cf_opts_sharing(rocksdb::DEFAULT_COLUMN_FAMILY_NAME, &mut default_cf_tunable, block_cache.as_ref());
       }
       cf_options_map_tunable.insert(rocksdb::DEFAULT_COLUMN_FAMILY_NAME.to_string(), default_cf_tunable);
     }
@@ -243,6 +245,7 @@ impl RocksDbCFStore {
       custom_fn(&mut db_opts_tunable, &mut cf_options_map_tunable);
     }
 
+    let row_cache = db_opts_tunable.has_row_cache();
     let raw_db_opts = db_opts_tunable.into_inner();
     let mut raw_cf_options_map: HashMap<String, RocksDbOptions> = cf_options_map_tunable
       .into_iter()
@@ -323,7 +326,16 @@ impl RocksDbCFStore {
       db: db_arc,
       cf_names: cf_handles_map,
       path: cfg.path.clone(),
+      row_cache,
     })
+  }
+
+  /// RocksDB refuses range deletes in a database with a row cache.
+  pub(crate) fn refuse_range_delete(&self) -> StoreResult<()> {
+    if self.row_cache {
+      return Err(StoreError::InvalidConfiguration("delete_range is unavailable: this database has a row cache".to_string()));
+    }
+    Ok(())
   }
 
   /// Returns the filesystem path of the database directory.
@@ -639,6 +651,7 @@ impl CFOperations for RocksDbCFStore {
   where
     K: AsBytes + Hash + Eq + PartialEq + Debug,
   {
+    self.refuse_range_delete()?;
     let sk_start = serialize_key(start_key)?;
     let sk_end = serialize_key(end_key)?;
     // RocksDB delete_range_cf needs WriteOptions. For single op, use batch.

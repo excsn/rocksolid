@@ -189,16 +189,9 @@ impl PatternTuner for TuningProfile {
     match self {
       TuningProfile::MemorySaver {
         total_mem_mb,
-        db_block_cache_fraction,
         db_write_buffer_manager_fraction,
         ..
       } => {
-        let cache_size_bytes = ((*total_mem_mb as f64 * *db_block_cache_fraction) as usize).saturating_mul(1024 * 1024);
-        if cache_size_bytes > 0 {
-          let cache = Cache::new_lru_cache(cache_size_bytes);
-          db_opts.tune_set_row_cache(&cache);
-        }
-
         let wbm_size_bytes =
           ((*total_mem_mb as f64 * *db_write_buffer_manager_fraction) as usize).saturating_mul(1024 * 1024);
         if wbm_size_bytes > 0 {
@@ -211,17 +204,10 @@ impl PatternTuner for TuningProfile {
       }
       TuningProfile::RealTime {
         total_mem_mb,
-        db_block_cache_fraction,
         db_write_buffer_manager_fraction,
         db_background_threads,
         ..
       } => {
-        let cache_size_bytes = ((*total_mem_mb as f64 * *db_block_cache_fraction) as usize).saturating_mul(1024 * 1024);
-        if cache_size_bytes > 0 {
-          let cache = Cache::new_lru_cache(cache_size_bytes);
-          db_opts.tune_set_row_cache(&cache);
-        }
-
         let wbm_size_bytes =
           ((*total_mem_mb as f64 * *db_write_buffer_manager_fraction) as usize).saturating_mul(1024 * 1024);
         if wbm_size_bytes > 0 {
@@ -239,6 +225,28 @@ impl PatternTuner for TuningProfile {
   }
 
   fn tune_cf_opts(&self, cf_name: &str, cf_options: &mut Tunable<Options>) {
+    self.tune_cf_opts_sharing(cf_name, cf_options, None);
+  }
+}
+
+impl TuningProfile {
+  /// The block cache `db_block_cache_fraction` of `total_mem_mb` asks for, one for the whole database. None for a profile without one.
+  pub(crate) fn block_cache(&self) -> Option<Cache> {
+    let (total_mem_mb, fraction) = match self {
+      TuningProfile::MemorySaver { total_mem_mb, db_block_cache_fraction, .. } | TuningProfile::RealTime { total_mem_mb, db_block_cache_fraction, .. } => (*total_mem_mb, *db_block_cache_fraction),
+      _ => return None,
+    };
+    let bytes = ((total_mem_mb as f64 * fraction) as usize).saturating_mul(1024 * 1024);
+    (bytes > 0).then(|| Cache::new_lru_cache(bytes))
+  }
+
+  /// `tune_cf_opts`, with every table this CF builds reading through `block_cache`.
+  pub(crate) fn tune_cf_opts_sharing(&self, cf_name: &str, cf_options: &mut Tunable<Options>, block_cache: Option<&Cache>) {
+    let with_cache = |bbto: &mut BlockBasedOptions| {
+      if let Some(cache) = block_cache {
+        bbto.set_block_cache(cache);
+      }
+    };
     log::debug!(
       "[Tuner] CF Profile for '{}' (CF: '{}'): Applying {:?}",
       cf_name,
@@ -275,6 +283,7 @@ impl PatternTuner for TuningProfile {
         }
         bbto.set_cache_index_and_filter_blocks(true);
         bbto.set_pin_l0_filter_and_index_blocks_in_cache(true);
+        with_cache(&mut bbto);
         cf_options.tune_set_block_based_table_factory(&bbto);
       }
 
@@ -295,6 +304,7 @@ impl PatternTuner for TuningProfile {
         let mut bbto = BlockBasedOptions::default();
         bbto.set_cache_index_and_filter_blocks(false);
         bbto.set_pin_l0_filter_and_index_blocks_in_cache(false);
+        with_cache(&mut bbto);
         cf_options.tune_set_block_based_table_factory(&bbto);
         cf_options.tune_set_optimize_level_style_compaction(0); // Disable memory intensive optimization
       }
@@ -323,6 +333,7 @@ impl PatternTuner for TuningProfile {
           bbto.set_whole_key_filtering(true);
         }
         bbto.set_cache_index_and_filter_blocks(true);
+        with_cache(&mut bbto);
         cf_options.tune_set_block_based_table_factory(&bbto);
         cf_options.tune_set_optimize_filters_for_hits(true);
       }
@@ -357,6 +368,11 @@ impl PatternTuner for TuningProfile {
           cf_options.set_max_open_files(-1);
           log::info!("[Tuner] CF '{}': Configured for FIFO compaction.", cf_name);
         }
+        if block_cache.is_some() {
+          let mut bbto = BlockBasedOptions::default();
+          with_cache(&mut bbto);
+          cf_options.tune_set_block_based_table_factory(&bbto);
+        }
       }
 
       TuningProfile::SparseBitmap {
@@ -388,6 +404,11 @@ impl PatternTuner for TuningProfile {
           cf_options.tune_set_optimize_universal_style_compaction(0);
         } else {
           cf_options.tune_set_compaction_style(DBCompactionStyle::Level);
+        }
+        if block_cache.is_some() {
+          let mut bbto = BlockBasedOptions::default();
+          with_cache(&mut bbto);
+          cf_options.tune_set_block_based_table_factory(&bbto);
         }
         log::warn!("[Tuner] CF '{}': Configured for SparseBitmap. User MUST configure an appropriate merge operator for this CF.", cf_name);
       }

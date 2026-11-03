@@ -159,7 +159,7 @@ This document provides a detailed API reference for the `rocksolid` library.
     *   `K: rocksolid::bytes::AsBytes + std::hash::Hash + Eq + PartialEq + std::fmt::Debug`
 *   `fn delete_range<K>(&self, cf_name: &str, start_key: K, end_key: K) -> rocksolid::error::StoreResult<()>`
     *   `K: rocksolid::bytes::AsBytes + std::hash::Hash + Eq + PartialEq + std::fmt::Debug`
-    *   *(Note: Transactional stores return an error for this method.)*
+    *   *(Note: Transactional stores return an error for this method. So does a store with a row cache, `StoreError::InvalidConfiguration`, since RocksDB refuses range deletes when one is set. The batch writers' `delete_range` and `delete_range_in` refuse the same way.)*
 *   `fn merge<K, PatchVal>(&self, cf_name: &str, key: K, merge_value: &rocksolid::types::MergeValue<PatchVal>) -> rocksolid::error::StoreResult<()>`
     *   `K: rocksolid::bytes::AsBytes + std::hash::Hash + Eq + PartialEq + std::fmt::Debug`
     *   `PatchVal: serde::Serialize + std::fmt::Debug`
@@ -263,8 +263,10 @@ This document provides a detailed API reference for the `rocksolid` library.
     *   Optimized for scenarios where the most recent version of a key is frequently accessed (e.g., caches, session stores). Prioritizes point lookups.
 *   **`MemorySaver { total_mem_mb: usize, db_block_cache_fraction: f64, db_write_buffer_manager_fraction: f64, expected_cf_count_for_write_buffers: usize, enable_light_compression: bool, io_cap: Option<IoCapOpts> }`**
     *   Aims to minimize RocksDB's memory footprint, suitable for resource-constrained environments.
+    *   `db_block_cache_fraction` of `total_mem_mb` is one LRU block cache, installed on every column family's block-based table whatever profile tunes it. The profile sets no row cache.
 *   **`RealTime { total_mem_mb: usize, db_block_cache_fraction: f64, db_write_buffer_manager_fraction: f64, db_background_threads: i32, enable_fast_compression: bool, use_bloom_filters: bool, io_cap: Option<IoCapOpts> }`**
     *   Optimized for applications requiring low-latency reads and writes, with predictable performance.
+    *   `db_block_cache_fraction` works as in `MemorySaver`.
 *   **`TimeSeries { mem_budget_mb_per_cf_hint: usize, cf_use_fifo_compaction: bool, cf_fifo_compaction_total_size_mb: Option<usize>, enable_zstd_compression: bool, io_cap: Option<IoCapOpts> }`**
     *   Optimized for storing time-ordered data where older data might expire or become less relevant.
 *   **`SparseBitmap { mem_budget_mb_per_cf_hint: usize, cf_use_universal_compaction: bool, enable_fast_compression_if_beneficial: bool, io_cap: Option<IoCapOpts> }`**
@@ -349,6 +351,7 @@ This document provides a detailed API reference for the `rocksolid` library.
 *   `pub fn new(inner: T) -> Self`
 *   `pub fn into_inner(self) -> T`
 *   `pub fn is_locked(&self, key: &'static str) -> bool`
+*   `pub fn has_row_cache(&self) -> bool`: whether `set_row_cache` or `tune_set_row_cache` applied a row cache. A row cache is set only this way, through `custom_options_db_and_cf`.
 *   Generated setter pairs: `set_X(..)` applies and **locks** the option; `tune_X(..)` applies only if not already locked (used by profiles so explicit settings win). DB-level: `set_create_if_missing`, `set_create_missing_column_families`, `set_increase_parallelism`, `set_max_open_files`, `set_max_background_jobs`, `set_stats_dump_period_sec`, `set_rate_limiter`, `set_bytes_per_sync`, `set_wal_bytes_per_sync`, `set_allow_concurrent_memtable_write`, `set_enable_write_thread_adaptive_yield`, `set_atomic_flush`, `set_max_total_wal_size`, `set_wal_ttl_seconds`, `set_wal_size_limit_mb`, `set_db_write_buffer_size`, `set_use_fsync`. CF-level: `set_write_buffer_size`, `set_max_write_buffer_number`, `set_num_levels`, `set_level0_*_trigger`, `set_target_file_size_base`, `set_max_bytes_for_level_base`, `set_max_compaction_bytes`, `set_memtable_*`, `set_optimize_*`, plus manual pairs for `set_row_cache`, `set_write_buffer_manager`, `set_block_based_table_factory`, `set_compaction_style`, `set_compression_type`, `set_bottommost_compression_type`, and compaction options.
 
 ---

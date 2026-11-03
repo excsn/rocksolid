@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.2.0
+
+*   **`db_block_cache_fraction` is a block cache.** `MemorySaver` and `RealTime` turned it into a row cache before, which scans never read and which made RocksDB refuse every range delete. It is now one LRU block cache installed on every column family's block-based table, including column families tuned by another profile.
+*   **No row cache from a profile.** A row cache is set only with `Tunable::set_row_cache` in `custom_options_db_and_cf`. `Tunable::has_row_cache` says whether one was.
+*   **A refused range delete says why.** On a store with a row cache, `delete_range` returns `StoreError::InvalidConfiguration` naming the row cache instead of RocksDB's "Not implemented". The batch writers' `delete_range` and `delete_range_in` do the same.
+
 ## 3.1.0
 
 *   **`stats_snapshot`** on `RocksDbCFStore`, `RocksDbStore`, `RocksDbCFOptimisticTxnStore` and `RocksDbOptimisticTxnStore` returns a `DbStatsSnapshot`: WAL size, write stall and block cache counters for the database, then pending compaction, memtable, live SST, L0 file and block cache usage figures per column family.
