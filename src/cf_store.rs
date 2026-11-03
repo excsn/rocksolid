@@ -209,6 +209,7 @@ impl RocksDbCFStore {
     }
 
     if let Some(profile) = &cfg.db_tuning_profile {
+      profile.check_budget()?;
       profile.tune_db_opts(&cfg.path, &mut db_opts_tunable);
     }
 

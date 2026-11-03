@@ -23,7 +23,7 @@ fn main() -> StoreResult<()> {
     BaseCfConfig {
       tuning_profile: Some(TuningProfile::RealTime {
         total_mem_mb: 0,                       // total_mem_mb here is for DB-level, CF profile uses hints
-        db_block_cache_fraction: 0.0,          // Not directly used by CF profile
+        cache: rocksolid::tuner::CacheBudget::default().with_block_cache_fraction(0.0).with_row_cache_fraction(0.0),          // Not directly used by CF profile
         db_write_buffer_manager_fraction: 0.0, // Not directly used by CF profile
         db_background_threads: 0,              // Not directly used by CF profile
         enable_fast_compression: true,
@@ -84,7 +84,7 @@ fn main() -> StoreResult<()> {
     db_tuning_profile: Some(TuningProfile::MemorySaver {
       // DB-wide profile
       total_mem_mb: 256,
-      db_block_cache_fraction: 0.5,
+      cache: rocksolid::tuner::CacheBudget::default().with_block_cache_fraction(0.5).with_row_cache_fraction(0.0),
       db_write_buffer_manager_fraction: 0.25,
       expected_cf_count_for_write_buffers: 3,
       enable_light_compression: true,

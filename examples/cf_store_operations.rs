@@ -53,7 +53,7 @@ fn main() -> StoreResult<()> {
     column_family_configs: cf_configs,
     db_tuning_profile: Some(TuningProfile::MemorySaver {
       total_mem_mb: 128,
-      db_block_cache_fraction: 0.4,
+      cache: rocksolid::tuner::CacheBudget::default().with_block_cache_fraction(0.4).with_row_cache_fraction(0.0),
       db_write_buffer_manager_fraction: 0.2,
       expected_cf_count_for_write_buffers: 3,
       enable_light_compression: true,

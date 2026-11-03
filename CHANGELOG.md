@@ -2,8 +2,15 @@
 
 ## 3.2.0
 
-*   **`db_block_cache_fraction` is a block cache.** `MemorySaver` and `RealTime` turned it into a row cache before, which scans never read and which made RocksDB refuse every range delete. It is now one LRU block cache installed on every column family's block-based table, including column families tuned by another profile.
-*   **No row cache from a profile.** A row cache is set only with `Tunable::set_row_cache` in `custom_options_db_and_cf`. `Tunable::has_row_cache` says whether one was.
+### Breaking
+
+*   **`db_block_cache_fraction` gives way to `cache: CacheBudget`** on `MemorySaver` and `RealTime`. `MemorySaver` and `RealTime` turned the old fraction into a row cache, which scans never read and which made RocksDB refuse every range delete. Write `cache: CacheBudget::default().with_block_cache_fraction(x)` where `db_block_cache_fraction: x` was.
+
+### Changes
+
+*   **`block_cache_fraction` is a block cache**: one LRU cache installed on every column family's block-based table, including column families tuned by another profile.
+*   **`row_cache_fraction` is the row cache**, 0 by default. `Tunable::has_row_cache` says whether one was set, by a profile or by `custom_options_db_and_cf`.
+*   **A budget past its whole is refused.** Opening a store whose block cache, row cache and write buffer fractions add up past 1.0 returns `StoreError::InvalidConfiguration` naming the three.
 *   **A refused range delete says why.** On a store with a row cache, `delete_range` returns `StoreError::InvalidConfiguration` naming the row cache instead of RocksDB's "Not implemented". The batch writers' `delete_range` and `delete_range_in` do the same.
 
 ## 3.1.0

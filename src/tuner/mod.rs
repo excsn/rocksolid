@@ -13,5 +13,5 @@ pub mod profiles;
 pub mod tunable;
 
 pub use pattern_tuner::PatternTuner;
-pub use profiles::TuningProfile;
+pub use profiles::{CacheBudget, TuningProfile};
 pub use tunable::Tunable;

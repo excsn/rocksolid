@@ -23,6 +23,9 @@ pub(super) fn _open_db_internal(
     cfg.column_families_to_open
   );
 
+  if let Some(profile) = &cfg.db_tuning_profile {
+    profile.check_budget()?;
+  }
   let raw_db_opts = _build_db_wide_options(
     &cfg.path,
     Some(cfg.create_if_missing),

@@ -1,4 +1,5 @@
 use crate::tuner::pattern_tuner::PatternTuner;
+use crate::error::{StoreError, StoreResult};
 use crate::tuner::tunable::Tunable;
 use rocksdb::{
   BlockBasedOptions,
@@ -41,6 +42,26 @@ impl Default for IoCapOpts {
   }
 }
 
+/// How a profile's `total_mem_mb` is split between RocksDB's caches, as fractions of it.
+#[derive(Debug, Clone, Default)]
+#[non_exhaustive]
+pub struct CacheBudget {
+  /// One LRU cache of data blocks, installed on every column family's block-based table. Serves gets and scans.
+  pub block_cache_fraction: f64,
+  /// A cache of single key-value pairs for repeated gets. 0 means none. Above 0, range deletes are unavailable on the whole database.
+  pub row_cache_fraction: f64,
+}
+
+impl CacheBudget {
+  pub fn with_block_cache_fraction(self, block_cache_fraction: f64) -> Self {
+    Self { block_cache_fraction, ..self }
+  }
+
+  pub fn with_row_cache_fraction(self, row_cache_fraction: f64) -> Self {
+    Self { row_cache_fraction, ..self }
+  }
+}
+
 /// Defines a set of pre-configured tuning profiles for RocksDB.
 /// Each profile is tailored for specific workload characteristics or goals.
 #[derive(Debug, Clone)]
@@ -57,7 +78,7 @@ pub enum TuningProfile {
   /// Aims to minimize RocksDB's memory footprint, suitable for resource-constrained environments.
   MemorySaver {
     total_mem_mb: usize,
-    db_block_cache_fraction: f64,
+    cache: CacheBudget,
     db_write_buffer_manager_fraction: f64,
     expected_cf_count_for_write_buffers: usize, // Hint for WBM write buffer distribution
     enable_light_compression: bool,
@@ -67,7 +88,7 @@ pub enum TuningProfile {
   /// Optimized for applications requiring low-latency reads and writes, with predictable performance.
   RealTime {
     total_mem_mb: usize,
-    db_block_cache_fraction: f64,
+    cache: CacheBudget,
     db_write_buffer_manager_fraction: f64,
     db_background_threads: i32,
     enable_fast_compression: bool,
@@ -189,9 +210,14 @@ impl PatternTuner for TuningProfile {
     match self {
       TuningProfile::MemorySaver {
         total_mem_mb,
+        cache,
         db_write_buffer_manager_fraction,
         ..
       } => {
+        if let Some(rows) = TuningProfile::cache_of(*total_mem_mb, cache.row_cache_fraction) {
+          db_opts.tune_set_row_cache(&rows);
+        }
+
         let wbm_size_bytes =
           ((*total_mem_mb as f64 * *db_write_buffer_manager_fraction) as usize).saturating_mul(1024 * 1024);
         if wbm_size_bytes > 0 {
@@ -204,10 +230,15 @@ impl PatternTuner for TuningProfile {
       }
       TuningProfile::RealTime {
         total_mem_mb,
+        cache,
         db_write_buffer_manager_fraction,
         db_background_threads,
         ..
       } => {
+        if let Some(rows) = TuningProfile::cache_of(*total_mem_mb, cache.row_cache_fraction) {
+          db_opts.tune_set_row_cache(&rows);
+        }
+
         let wbm_size_bytes =
           ((*total_mem_mb as f64 * *db_write_buffer_manager_fraction) as usize).saturating_mul(1024 * 1024);
         if wbm_size_bytes > 0 {
@@ -230,14 +261,35 @@ impl PatternTuner for TuningProfile {
 }
 
 impl TuningProfile {
-  /// The block cache `db_block_cache_fraction` of `total_mem_mb` asks for, one for the whole database. None for a profile without one.
-  pub(crate) fn block_cache(&self) -> Option<Cache> {
-    let (total_mem_mb, fraction) = match self {
-      TuningProfile::MemorySaver { total_mem_mb, db_block_cache_fraction, .. } | TuningProfile::RealTime { total_mem_mb, db_block_cache_fraction, .. } => (*total_mem_mb, *db_block_cache_fraction),
-      _ => return None,
-    };
+  /// `total_mem_mb`, the cache budget and the write buffer fraction of a profile that has them.
+  fn budget(&self) -> Option<(usize, &CacheBudget, f64)> {
+    match self {
+      TuningProfile::MemorySaver { total_mem_mb, cache, db_write_buffer_manager_fraction, .. } | TuningProfile::RealTime { total_mem_mb, cache, db_write_buffer_manager_fraction, .. } => Some((*total_mem_mb, cache, *db_write_buffer_manager_fraction)),
+      _ => None,
+    }
+  }
+
+  /// Refuses fractions that together spend more than `total_mem_mb`.
+  pub(crate) fn check_budget(&self) -> StoreResult<()> {
+    let Some((_, cache, write_buffer)) = self.budget() else { return Ok(()) };
+    if cache.block_cache_fraction + cache.row_cache_fraction + write_buffer > 1.0 {
+      return Err(StoreError::InvalidConfiguration(format!(
+        "block cache {}, row cache {} and write buffer {} fractions add up past 1.0",
+        cache.block_cache_fraction, cache.row_cache_fraction, write_buffer
+      )));
+    }
+    Ok(())
+  }
+
+  fn cache_of(total_mem_mb: usize, fraction: f64) -> Option<Cache> {
     let bytes = ((total_mem_mb as f64 * fraction) as usize).saturating_mul(1024 * 1024);
     (bytes > 0).then(|| Cache::new_lru_cache(bytes))
+  }
+
+  /// The one block cache the budget asks for, shared by every column family. None for a profile without one.
+  pub(crate) fn block_cache(&self) -> Option<Cache> {
+    let (total_mem_mb, cache, _) = self.budget()?;
+    Self::cache_of(total_mem_mb, cache.block_cache_fraction)
   }
 
   /// `tune_cf_opts`, with every table this CF builds reading through `block_cache`.

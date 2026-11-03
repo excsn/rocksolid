@@ -411,7 +411,7 @@ let cf_store_config = RocksDbCFStoreConfig {
     column_family_configs: cf_configs_map,
     db_tuning_profile: Some(TuningProfile::MemorySaver {
         total_mem_mb: 256,
-        db_block_cache_fraction: 0.5,
+        cache: CacheBudget::default().with_block_cache_fraction(0.5),
         db_write_buffer_manager_fraction: 0.25,
         expected_cf_count_for_write_buffers: 2,
         enable_light_compression: true,
