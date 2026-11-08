@@ -5,6 +5,7 @@ edition = "2024"
 rust-version = "1.91"
 authors = ["Excerion Sun <dev@excsn.com>"]
 license = "MPL-2.0"
+include = ["/src/**/*.rs", "/Cargo.toml", "/LICENSE", "/README.md", "/README.USAGE.md", "/API_REFERENCE.md", "/CHANGELOG.md", "/MIGRATION.md"]
 
 description = "An ergonomic, high-level RocksDB wrapper for Rust. Features CF-aware optimistic & pessimistic transactions, advanced routing for merge operators and compaction filters, performance tuning profiles, batching, TTL values, and DAO macros."
 readme = "README.md"
@@ -27,11 +28,9 @@ once_cell = "1"
 parking_lot = "0.12"
 paste = "1.0"
 rlimit = "0.10"
-rmp = "0.8"
 rmp-serde = "1.3"
 rocksdb = { package = "rust-rocksdb", version = "0.54", default-features = false, features = ["multi-threaded-cf"] }
 serde = { version = "1.0", features = ["derive"] }
-serde_derive = "1.0"
 thiserror = "2.0"
 
 [dev-dependencies]
