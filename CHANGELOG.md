@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+*   **`RocksDbCFStore::with_sync_writes`** makes every write through the store, batch commits included, wait for the WAL to reach the disk before it returns. `write_options` returns the options those writes use.
+
 ## 3.2.0
 
 ### Breaking

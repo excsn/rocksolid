@@ -191,7 +191,7 @@ impl<'a> BatchWriter<'a> {
     self
       .store
       .db_raw()
-      .write(&batch_to_commit)
+      .write_opt(&batch_to_commit, &self.store.write_options())
       .map_err(StoreError::RocksDb)?;
     self.committed_or_discarded = true;
     Ok(())
@@ -371,7 +371,7 @@ impl<'a> MultiCfBatchWriter<'a> {
     self
       .store
       .db_raw()
-      .write(&batch_to_commit)
+      .write_opt(&batch_to_commit, &self.store.write_options())
       .map_err(StoreError::RocksDb)?;
     self.committed_or_discarded = true;
     Ok(())

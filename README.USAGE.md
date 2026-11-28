@@ -636,6 +636,15 @@ Additionally:
 *   `RocksDbCFTxnStore::db_txn_raw() -> Arc<rocksdb::TransactionDB>`
 *   `RocksDbTxnStore::cf_txn_store() -> Arc<RocksDbCFTxnStore>` (Access underlying CF-aware transactional store)
 
+A store whose writes must survive a power cut once they return, such as a ledger, syncs every write:
+
+```rust
+let store = RocksDbCFStore::open(config)?.with_sync_writes(true);
+store.put("transactions", "txn:1", &txn)?; // returns after the WAL is on disk
+```
+
+`with_sync_writes(true)` covers `put`, `put_raw`, `delete`, `delete_range`, `merge` and every `BatchWriter` and `MultiCfBatchWriter` commit. It is off by default, where a write returns once RocksDB has it in the OS page cache.
+
 ---
 
 ## 8. CF-Aware Operations (`CFOperations` Trait)

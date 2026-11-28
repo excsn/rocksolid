@@ -25,6 +25,9 @@ This document provides a detailed API reference for the `rocksolid` library.
 **`rocksolid::cf_store::RocksDbCFStore`**
 *Primary, public, CF-aware handle for a non-transactional RocksDB database.*
 *   `pub fn open(config: rocksolid::config::RocksDbCFStoreConfig) -> rocksolid::error::StoreResult<Self>`
+*   `pub fn with_sync_writes(self, sync: bool) -> Self` *(every put, delete, merge and batch commit waits for the WAL to reach the disk; off by default)*
+*   `pub fn sync_writes(&self) -> bool`
+*   `pub fn write_options(&self) -> rocksdb::WriteOptions` *(the options every write through the store uses)*
 *   `pub fn destroy(path: &std::path::Path, config: rocksolid::config::RocksDbCFStoreConfig) -> rocksolid::error::StoreResult<()>`
 *   `pub fn path(&self) -> &str`
 *   `pub fn db_raw(&self) -> std::sync::Arc<rocksdb::DB>`

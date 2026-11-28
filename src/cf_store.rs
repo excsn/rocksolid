@@ -11,7 +11,7 @@ use crate::tuner::{PatternTuner, Tunable};
 use crate::types::{IterationControlDecision, MergeValue, ValueWithExpiry};
 
 use bytevec::ByteDecodable;
-use rocksdb::{ColumnFamilyDescriptor, DB, Direction, Options as RocksDbOptions, ReadOptions, WriteBatch};
+use rocksdb::{ColumnFamilyDescriptor, DB, Direction, Options as RocksDbOptions, ReadOptions, WriteBatch, WriteOptions};
 use serde::{Serialize, de::DeserializeOwned};
 use std::collections::HashSet;
 use std::hash::Hash;
@@ -156,6 +156,7 @@ pub struct RocksDbCFStore {
   cf_names: HashSet<String>,
   path: String,
   row_cache: bool,
+  sync_writes: bool,
 }
 
 impl Debug for RocksDbCFStore {
@@ -328,7 +329,25 @@ impl RocksDbCFStore {
       cf_names: cf_handles_map,
       path: cfg.path.clone(),
       row_cache,
+      sync_writes: false,
     })
+  }
+
+  /// Makes every write through this store, including batch commits, wait for the WAL to reach the disk before it returns.
+  pub fn with_sync_writes(mut self, sync: bool) -> Self {
+    self.sync_writes = sync;
+    self
+  }
+
+  pub fn sync_writes(&self) -> bool {
+    self.sync_writes
+  }
+
+  /// The write options every write through this store uses.
+  pub fn write_options(&self) -> WriteOptions {
+    let mut opts = WriteOptions::default();
+    opts.set_sync(self.sync_writes);
+    opts
   }
 
   /// RocksDB refuses range deletes in a database with a row cache.
@@ -603,10 +622,10 @@ impl CFOperations for RocksDbCFStore {
     let ser_key = serialize_key(key)?;
     let ser_val = serialize_value(value)?;
     if cf_name == rocksdb::DEFAULT_COLUMN_FAMILY_NAME {
-      self.db.put(&ser_key, &ser_val)
+      self.db.put_opt(&ser_key, &ser_val, &self.write_options())
     } else {
       let handle = self.get_cf_handle(cf_name)?;
-      self.db.put_cf(&handle, &ser_key, &ser_val)
+      self.db.put_cf_opt(&handle, &ser_key, &ser_val, &self.write_options())
     }
     .map_err(StoreError::RocksDb)
   }
@@ -617,10 +636,10 @@ impl CFOperations for RocksDbCFStore {
   {
     let ser_key = serialize_key(key)?;
     if cf_name == rocksdb::DEFAULT_COLUMN_FAMILY_NAME {
-      self.db.put(&ser_key, raw_value)
+      self.db.put_opt(&ser_key, raw_value, &self.write_options())
     } else {
       let handle = self.get_cf_handle(cf_name)?;
-      self.db.put_cf(&handle, &ser_key, raw_value)
+      self.db.put_cf_opt(&handle, &ser_key, raw_value, &self.write_options())
     }
     .map_err(StoreError::RocksDb)
   }
@@ -640,10 +659,10 @@ impl CFOperations for RocksDbCFStore {
   {
     let ser_key = serialize_key(key)?;
     if cf_name == rocksdb::DEFAULT_COLUMN_FAMILY_NAME {
-      self.db.delete(&ser_key)
+      self.db.delete_opt(&ser_key, &self.write_options())
     } else {
       let handle = self.get_cf_handle(cf_name)?;
-      self.db.delete_cf(&handle, &ser_key)
+      self.db.delete_cf_opt(&handle, &ser_key, &self.write_options())
     }
     .map_err(StoreError::RocksDb)
   }
@@ -663,7 +682,7 @@ impl CFOperations for RocksDbCFStore {
       let handle = self.get_cf_handle(cf_name)?;
       batch.delete_range_cf(&handle, sk_start, sk_end);
     }
-    self.db.write(&batch).map_err(StoreError::RocksDb)
+    self.db.write_opt(&batch, &self.write_options()).map_err(StoreError::RocksDb)
   }
 
   fn merge<K, PatchVal>(&self, cf_name: &str, key: K, merge_value: &MergeValue<PatchVal>) -> StoreResult<()>
@@ -675,10 +694,10 @@ impl CFOperations for RocksDbCFStore {
     let ser_merge_op = serialize_value(merge_value)?;
 
     if cf_name == rocksdb::DEFAULT_COLUMN_FAMILY_NAME {
-      self.db.merge(&ser_key, &ser_merge_op)
+      self.db.merge_opt(&ser_key, &ser_merge_op, &self.write_options())
     } else {
       let handle = self.get_cf_handle(cf_name)?;
-      self.db.merge_cf(&handle, &ser_key, &ser_merge_op)
+      self.db.merge_cf_opt(&handle, &ser_key, &ser_merge_op, &self.write_options())
     }
     .map_err(StoreError::RocksDb)
   }
@@ -689,10 +708,10 @@ impl CFOperations for RocksDbCFStore {
   {
     let ser_key = serialize_key(key)?;
     if cf_name == rocksdb::DEFAULT_COLUMN_FAMILY_NAME {
-      self.db.merge(&ser_key, raw_merge_operand)
+      self.db.merge_opt(&ser_key, raw_merge_operand, &self.write_options())
     } else {
       let handle = self.get_cf_handle(cf_name)?;
-      self.db.merge_cf(&handle, &ser_key, raw_merge_operand)
+      self.db.merge_cf_opt(&handle, &ser_key, raw_merge_operand, &self.write_options())
     }
     .map_err(StoreError::RocksDb)
   }
