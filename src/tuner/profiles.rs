@@ -358,7 +358,6 @@ impl TuningProfile {
         bbto.set_pin_l0_filter_and_index_blocks_in_cache(false);
         with_cache(&mut bbto);
         cf_options.tune_set_block_based_table_factory(&bbto);
-        cf_options.tune_set_optimize_level_style_compaction(0); // Disable memory intensive optimization
       }
 
       TuningProfile::RealTime {

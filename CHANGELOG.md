@@ -3,6 +3,7 @@
 ## Unreleased
 
 *   **`RocksDbCFStore::with_sync_writes`** makes every write through the store, batch commits included, wait for the WAL to reach the disk before it returns. `write_options` returns the options those writes use.
+*   **`MemorySaver` keeps its write buffers and file sizes.** The profile no longer calls `optimize_level_style_compaction(0)`, which left every column family with 64 KB memtables and `target_file_size_base`, `max_bytes_for_level_base` and `max_compaction_bytes` at 0.
 
 ## 3.2.0
 
